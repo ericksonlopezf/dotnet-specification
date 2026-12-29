@@ -11,7 +11,7 @@ namespace EricksonLopez.Specification;
 /// Implementations translate specifications to provider-specific queries.
 /// </summary>
 /// <typeparam name="T">The entity type managed by this repository.</typeparam>
-public interface IReadRepository<T>
+public interface IReadRepository<T> where T : class
 {
     /// <summary>
     /// Retrieves the first entity matching the specification, or <see langword="null"/> if none found.
@@ -74,7 +74,7 @@ public interface IReadRepository<T>
     /// A task representing the asynchronous operation.
     /// The task result contains the single matching entity, or <see langword="null"/> if not found.
     /// </returns>
-    /// <exception cref="InvalidOperationException">More than one entity matches the specification</exception>
+    /// <exception cref="InvalidOperationException">More than one entity matches the specification.</exception>
     Task<T?> SingleOrDefaultAsync(
         QuerySpec<T> specification,
         CancellationToken cancellationToken = default);
@@ -105,20 +105,17 @@ public interface IReadRepository<T>
     /// </returns>
     /// <remarks>
     /// <para>
-    /// The default interface implementation always returns <see langword="null"/> (equivalent to
-    /// <c>Task.FromResult&lt;T?&gt;(default)</c>).
+    /// The default interface implementation throws <see cref="NotSupportedException"/>.
     /// </para>
     /// <para>
-    /// <strong>Implementors must override this method</strong> to provide actual entity lookup by identifier.
-    /// If not overridden, any call to <c>GetByIdAsync</c> will silently return <see langword="null"/>
-    /// regardless of whether the entity exists, which can cause <see cref="System.NullReferenceException"/>
-    /// in callers that do not expect a <see langword="null"/> result.
+    /// Implementors must override this method to provide actual entity lookup by identifier.
     /// </para>
     /// </remarks>
+    /// <exception cref="NotSupportedException">The repository does not implement single-entity lookup by identifier.</exception>
     Task<T?> GetByIdAsync<TId>(
         TId id,
         CancellationToken cancellationToken = default) where TId : notnull
-        => Task.FromResult<T?>(default);
+        => throw new NotSupportedException("This read repository does not implement single-entity retrieval by ID. Implementors must override GetByIdAsync to support ID lookups.");
 }
 
 

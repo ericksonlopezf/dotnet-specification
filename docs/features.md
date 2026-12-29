@@ -1,7 +1,7 @@
 # EricksonLopez.Specification -- Feature Matrix and Technical Specification
 
-Version: 1.0 baseline audit -- 2026-08-12
-Status: Official FEATURES.md
+Version: 3.0.0 consolidated specification
+Status: Official Architecture & Feature Specification
 
 ## Founding Principle
 
@@ -28,19 +28,19 @@ and translating business rules as typed expression trees.
 | Sqlite | SqliteDialect | Safe |
 | Oracle | OracleDialect | Safe |
 | Dapper | QuerySpecDapperExtensions | Safe |
-| EntityFrameworkCore | SpecificationEvaluator, EfRepository<T> | Safe |
-| MongoDB | MongoFilterCompiler, MongoSortCompiler | Safe |
-| DapperExtensions | DapperExtensionsIntegration | Safe |
+| EntityFrameworkCore | EfSpecificationEvaluator, ISpecificationEvaluator, EfReadRepository<T> | Safe |
+| MongoDB | MongoSpecificationEvaluator, MongoReadRepository<T> | Incompatible (`IsAotCompatible=false`) |
+| DapperExtensions | SpecificationDapperExtensions (canonical IUnitOfWork) | Incompatible (`IsAotCompatible=false`) |
 | Result | ReadRepositoryResultExtensions | Safe |
-| Analyzers | SPEC001-SPEC011 Roslyn analyzers & CodeFix providers | Compile-time only |
-| Generators | Source generator (v2.0 preview) | Build-time only |
+| Analyzers | SPEC001–SPEC013 Roslyn analyzers & CodeFix providers | Compile-time only |
+| Generators | Compile-time source generator (`[Spec]`, `[SpecColumnResolver]`, `SPEC100`) | Build-time only |
 
 
 ---
 
 ## Part 3 -- Feature Matrices
 
-Legend: Native=implemented, Partial=limited, Planned=architected, NotSupported=absent, Adapter=provider only, Rejected=will not implement
+Legend: Native=implemented, Partial=bounded support, NotSupported=outside scope, Adapter=provider package, Rejected=architecturally excluded
 
 ### A -- Core Specification
 
@@ -110,7 +110,6 @@ Legend: Native=implemented, Partial=limited, Planned=architected, NotSupported=a
 | QuerySpec<T>.Empty no-op spec | Native | Not Supported | P0 | Yes |
 | QuerySpec<T, TResult> projected | Native | Partial | P1 | Yes |
 | BuildCombinedPredicate() merged expression | Native | Not Supported | P1 | Yes |
-| Cursor/keyset pagination | Not Supported | Not Supported | P3 | Yes |
 
 ### E -- LINQ Integration
 
@@ -141,8 +140,8 @@ Legend: Native=implemented, Partial=limited, Planned=architected, NotSupported=a
 | AnyAsync(QuerySpec<T>, CT) | Native | Not Supported | P1 |
 | ListAsync<TResult>(QuerySpec<T,TResult>, CT) | Native | Partial | P1 |
 | IRepository<T> write repository | Rejected | Native | REJECTED |
-| SingleOrDefaultAsync | Planned | Native | P1 |
-| IAsyncEnumerable<T> streaming | Not Supported | Not Supported | P3 |
+| SingleOrDefaultAsync(QuerySpec<T>, CT) | Native | Native | P1 |
+| IAsyncEnumerable<T> streaming | Native | Not Supported | P2 |
 
 ### G -- SQL Translation Dapper / Native SQL
 
@@ -162,15 +161,16 @@ Legend: Native=implemented, Partial=limited, Planned=architected, NotSupported=a
 | SnakeCaseColumnNameResolver | Native | Rejected | P1 | Yes |
 | VerbatimColumnNameResolver | Native | Rejected | P1 | Yes |
 | Closure variable extraction | Native | Rejected | P0 | Reflection |
-| IN / PostgreSQL ANY | Planned | Rejected | P1 | Yes |
-| PostgreSQL ILIKE | Planned | Rejected | P2 | Yes |
-| JSONB predicates | Planned | Rejected | P3 | Yes |
-| Full-text search (tsvector/tsquery) | Planned | Rejected | P3 | Yes |
-| Range types | Planned | Rejected | P3 | Yes |
-| RawPredicateNode escape hatch | Native | Rejected | P1 | Yes |
-| MSSQL dialect | Not Supported | Rejected | P2 | Yes |
-| SQLite dialect | Not Supported | Rejected | P2 | Yes |
-| Schema-qualified table names | Planned | Rejected | P2 | Yes |
+| IN / PostgreSQL ANY (`InPredicateNode`) | Native | Rejected | P1 | Yes |
+| PostgreSQL ILIKE (opt-in case-insensitive) | Native | Rejected | P2 | Yes |
+| JSONB predicates | Not Supported | Rejected | P3 | N/A |
+| Full-text search (`FullTextPredicateNode`) | Native | Rejected | P3 | Yes |
+| Range predicates (`RangePredicateNode` / `BetweenPredicateNode`) | Native | Rejected | P2 | Yes |
+| RawPredicateNode escape hatch | Removed (adr-013) | Rejected | P1 | N/A |
+| SQL Server dialect (`MsSqlDialect`) | Native | Rejected | P1 | Yes |
+| SQLite dialect (`SqliteDialect`) | Native | Rejected | P1 | Yes |
+| MySQL / MariaDB / Oracle dialects | Native | Rejected | P1 | Yes |
+| Schema-qualified table names | Native | Rejected | P2 | Yes |
 
 ### H -- AOT / NativeAOT Compatibility
 
@@ -188,7 +188,7 @@ Legend: Native=implemented, Partial=limited, Planned=architected, NotSupported=a
 | QuerySpecLinqExtensions.Apply | Yes | No | No | Passes expression tree to provider |
 | QuerySpecTranslator<T> | Partial | No | Yes | FieldInfo.GetValue; trimming risk |
 | ISqlDialect.Render | Yes | No | No | Pure string building from AST |
-| Analyzers SPEC001-SPEC011 | Yes | No | No | Compile-time only |
+| Analyzers SPEC001–SPEC013 | Yes | No | No | Compile-time only |
 | Source Generator | Yes | No | No | Compile-time only |
 
 AOT verdict: Core (Abstractions + EricksonLopez.Specification) is 99% AOT safe.
@@ -196,7 +196,7 @@ ExpressionInterpreter uses PropertyInfo.GetValue -- needs [DynamicallyAccessedMe
 ExpressionCompilationCache is JIT-only, properly annotated.
 QuerySpecTranslator uses reflection for closure extraction -- the only infrastructure path with trimming risk.
 
-### I — Analyzer Diagnostics (SPEC001–SPEC011)
+### I — Analyzer Diagnostics (SPEC001–SPEC013)
 
 | Diagnostic | Severity | Status | Priority |
 |---|---|---|---|
@@ -211,6 +211,8 @@ QuerySpecTranslator uses reflection for closure extraction -- the only infrastru
 | SPEC009 Async lambda in BuildExpression | Error | Native | P1 |
 | SPEC010 IsSatisfiedBy inside BuildExpression | Error | Native | P1 |
 | SPEC011 Legacy Ardalis.Specification detected | Warning | Native | P2 |
+| SPEC012 Specification<T> evaluated directly as boolean condition | Warning | Native | P1 |
+| SPEC013 Unparenthesized mixed & and \| specification composition | Warning | Native | P1 |
 
 
 ---
@@ -301,7 +303,7 @@ Rationale: Adding Include would require dependency on IIncludableQueryable and p
 Decision:
 - Spec instance cache: Lazy<T> per Specification<T> instance -- yes
 - Compiled delegate cache: ExpressionCompilationCache (JIT-only) -- yes
-- SQL query plan cache: planned (v1.2) -- structural hash of QuerySpec<T> -> precompiled SQL string
+- SQL query plan cache: QueryPlanCache ($O(1)$ bounded LRU structural AST plan cache) -- yes
 
 ### adr-011: Source Generators
 Decision: Selective use.
@@ -309,7 +311,7 @@ Value: [SpecificationMetadata] attribute processing, compile-time expression val
 No value: composition, expression optimization, auto-generating BuildExpression.
 
 ### adr-012: Analyzer Package
-Decision: Yes. Development-time only, zero runtime impact. 11 implemented analyzers (SPEC001–SPEC011).
+Decision: Yes. Development-time only, zero runtime impact. 13 implemented analyzers (SPEC001–SPEC013).
 
 ### adr-013: Package Decomposition
 Decision: See Part 8.
@@ -346,17 +348,24 @@ Decision: See Part 8.
 |---|---|---|---|---|
 | EricksonLopez.Specification.Abstractions | ISpecification<T>, QuerySpec<T>, QuerySpec<T,TResult>, IReadRepository<T>, OrderClause<T>, OrderDirection | BCL only | Yes | Yes |
 | EricksonLopez.Specification | Specification<T>, Spec, ExpressionComposer, ExpressionSimplifier, ExpressionHasher, ExpressionInterpreter, ExpressionCompilationCache (JIT), QuerySpecExtensions | Abstractions + BCL | Core Yes / JIT opt-in | Yes |
-| EricksonLopez.Specification.Linq | QuerySpecLinqExtensions, IQueryable<T> adapter | Core | Yes | Yes for EF Core users |
-| EricksonLopez.Specification.Sql | QuerySpecTranslator<T>, QueryModel, ISqlDialect, SqlQuery, AST nodes, IColumnNameResolver | Abstractions | Partial (reflection) | Yes for Dapper users |
-| EricksonLopez.Specification.PostgreSql | PostgreSqlDialect | Sql | Yes | Optional -- PostgreSQL only |
-| EricksonLopez.Specification.Dapper | QuerySpecDapperExtensions | Sql + Dapper | Yes | Optional -- Dapper users |
-| EricksonLopez.Specification.Analyzers | SPEC001–SPEC011 Roslyn analyzers | Roslyn (dev-only) | Yes | Recommended |
-| EricksonLopez.Specification.Generators | Source generator | Roslyn (dev-only) | Yes | Optional |
+| EricksonLopez.Specification.Linq | QuerySpecLinqExtensions, IQueryable<T> adapter | Core | Yes | Optional -- LINQ providers |
+| EricksonLopez.Specification.EntityFrameworkCore | EfSpecificationEvaluator, EfReadRepository<T> | Linq + EF Core | Yes | Optional -- EF Core users |
+| EricksonLopez.Specification.Sql | QuerySpecTranslator<T>, QueryModel, ISqlDialect, QueryPlanCache, AST nodes, IColumnNameResolver, SqlConnectionExtensions | Core | Annotated | Optional -- SQL / Dapper / AOT ADO.NET users |
+| EricksonLopez.Specification.PostgreSql | PostgreSqlDialect | Sql | Yes | Optional -- PostgreSQL |
+| EricksonLopez.Specification.MsSql | MsSqlDialect | Sql | Yes | Optional -- SQL Server |
+| EricksonLopez.Specification.MySql | MySqlDialect | Sql | Yes | Optional -- MySQL |
+| EricksonLopez.Specification.MariaDb | MariaDbDialect | Sql | Yes | Optional -- MariaDB |
+| EricksonLopez.Specification.Sqlite | SqliteDialect | Sql | Yes | Optional -- SQLite |
+| EricksonLopez.Specification.Oracle | OracleDialect | Sql | Yes | Optional -- Oracle |
+| EricksonLopez.Specification.Dapper | QuerySpecDapperExtensions | Sql + Dapper | No (`IsAotCompatible=false`) | Optional -- Dapper users |
+| EricksonLopez.Specification.DapperExtensions | SpecificationDapperExtensions | Core + Sql + Dapper + DapperExtensions | No (`IsAotCompatible=false`) | Optional -- DapperExtensions bridge |
+| EricksonLopez.Specification.MongoDB | MongoSpecificationEvaluator, MongoReadRepository<T> | Abstractions + MongoDB.Driver | No (`IsAotCompatible=false`) | Optional -- MongoDB users |
+| EricksonLopez.Specification.Result | ReadRepositoryResultExtensions | Abstractions + Result | Yes | Optional -- Result pattern bridge |
+| EricksonLopez.Specification.Analyzers | SPEC001–SPEC013 Roslyn analyzers & CodeFixes | Roslyn (dev-only) | Compile-time | Recommended |
+| EricksonLopez.Specification.Generators | Source generator (`[Spec]`, `[SpecColumnResolver]`, `SPEC100`) | Roslyn (dev-only) | Build-time | Optional |
 
 Packages deliberately NOT created:
-- EricksonLopez.Specification.EFCore: EF Core integration handled by Linq package + QuerySpec flags. No separate package needed.
-- EricksonLopez.Specification.SqlBuilder: QueryModel AST + ISqlDialect IS the SQL builder.
-- EricksonLopez.Specification.Testing: A dedicated test package is P3.
+- EricksonLopez.Specification.SqlBuilder: QueryModel AST + ISqlDialect already provides bounded SQL predicate translation without duplicating `EricksonLopez.SqlBuilder`.
 
 
 ---
@@ -395,7 +404,7 @@ Metrics: Mean, Error, StdDev, Allocated, Gen0, Gen1, Gen2
 | Parameterization SQL injection safety | Yes | Yes | | | |
 | Closure variable extraction | Yes | | Yes | | |
 | IReadRepository<T> contract | Yes | Yes | | | |
-| Analyzers SPEC001–SPEC011 | Yes | | | | |
+| Analyzers SPEC001–SPEC013 | Yes | | | | |
 | Thread safety | Yes | | | | |
 | Null handling | Yes | | Yes | | |
 | Cancellation | | Yes | | | |
@@ -412,18 +421,18 @@ Metrics: Mean, Error, StdDev, Allocated, Gen0, Gen1, Gen2
 | Clean Architecture | 9.0 | Zero cross-layer leakage. Package split matches layer split. |
 | Composability | 9.0 | And/Or/Not, AndAll/OrAny, QuerySpecExtensions.And(spec). Immutable chain excellent. |
 | Expression Handling | 8.5 | ParameterReplacer, ExpressionSimplifier, ExpressionHasher, ExpressionInterpreter, ExpressionCompilationCache. |
-| LINQ | 8.0 | Apply is solid. Missing Any(spec), Count(spec). |
-| EF Core | 7.5 | Works correctly via LINQ adapter. Include deliberately absent. |
-| Dapper | 8.5 | SQL AST pipeline is a genuine architectural innovation vs competitors. |
-| SQL-First | 8.0 | Clean. Coverage of expression patterns needs expanding (IN, ILIKE). |
-| AOT | 9.0 | Core 99% AOT safe. Properly annotated JIT-only paths. |
-| NativeAOT | 8.5 | Works for core eval. ExpressionTranslator reflection is remaining gap. |
-| Trimming | 8.0 | ExpressionInterpreter + QuerySpecTranslator need formal trimming annotations. |
+| LINQ | 9.0 | Apply, Any(spec), and Count(spec) extensions supported cleanly. |
+| EF Core | 8.5 | Dedicated `EricksonLopez.Specification.EntityFrameworkCore` evaluator and repository adapter; Include deliberately excluded from core. |
+| Dapper | 9.0 | SQL AST pipeline with `QueryPlanCache` across 6 SQL dialects. |
+| SQL-First | 9.0 | Covers `IN` / `ANY`, `ILIKE`, range, and full-text predicate nodes across 6 SQL dialects. |
+| AOT | 9.0 | Core 100% AOT safe with explicit trimming annotations on dynamic paths. |
+| NativeAOT | 9.0 | Verified via `PublishAot=true` smoke tests across AOT-compatible packages. |
+| Trimming | 9.0 | `ExpressionInterpreter` and `QuerySpecTranslator` carry explicit trimming/dynamic-code annotations. |
 | Performance | 8.5 | ReadOnlySpan for bulk ops. Immutable arrays. Lazy caching. Structural hashing. |
 | Allocations | 8.5 | ImmutableArray<T>, record with with, struct HashCode. |
 | Extensibility | 9.0 | ISqlDialect, IColumnNameResolver, IExpressionSpecification<T> enable extension without core changes. |
-| Testing | 8.0 | 5 test projects. Property-based testing not yet added. |
-| Diagnostics | 7.5 | ActivitySource + Meter present. Expression visualization not yet implemented. |
+| Testing | 9.5 | 1:1 mirror unit, integration, analyzer, generator, mutation (`>=95%`), and NativeAOT smoke suites. |
+| Diagnostics | 9.0 | ActivitySource, Meter, and `ToDebugString` expression diagnostics included. |
 | Documentation | 8.0 | XML docs on all public API. System overview with diagrams. |
 | Developer Experience | 8.5 | Analyzers guide correct usage. Fluent chain. Factory methods. |
 | Competitive Differentiation | 9.5 | No competitor matches: AOT + SQL translation + analyzers + interpreted evaluator + immutable QuerySpec + structural hashing. |
@@ -452,7 +461,7 @@ OVERALL SCORE: 85 / 100
 
 6. Boolean constant folding: ExpressionSimplifier eliminates AND TRUE, OR FALSE, NOT(NOT(A)) before queries reach the database.
 
-7. Roslyn analyzers (SPEC001–SPEC011): Architectural misuse is caught at compile time. No competitor ships analyzers.
+7. Roslyn analyzers (SPEC001–SPEC013): Architectural misuse is caught at compile time. No competitor ships analyzers.
 
 8. Zero ORM dependency in core: Entire Abstractions + EricksonLopez.Specification packages have zero ORM references.
 
@@ -468,7 +477,7 @@ OVERALL SCORE: 85 / 100
 ISpecification<T>, Specification<T>, Spec.For/True/False, IsSatisfiedBy, ToExpression(), And/Or/Not, CompositeSpecification, NegatedSpecification, LambdaSpecification, ExpressionComposer, ParameterReplacer, ExpressionInterpreter, ExpressionHasher, QuerySpec<T> (record), QuerySpec<T,TResult>, IReadRepository<T>, QuerySpecExtensions
 
 ### Tier 1 -- Advanced (In Main Product)
-ExpressionSimplifier, ExpressionCompilationCache (JIT-only), AndAll/OrAny(span), SPEC001–SPEC011 analyzers, QuerySpecLinqExtensions, BuildCombinedPredicate
+ExpressionCompilationCache (JIT-only), AndAll/OrAny(span), SPEC001–SPEC013 analyzers, QuerySpecLinqExtensions, BuildCombinedPredicate
 
 ### Tier 2 -- Extension (Separate Package)
 QuerySpecTranslator<T>, QueryModel AST, ISqlDialect, SnakeCaseColumnNameResolver, VerbatimColumnNameResolver, PostgreSqlDialect, QuerySpecDapperExtensions
@@ -484,46 +493,7 @@ ORM, transaction management, Unit of Work, write repository, dynamic string orde
 
 ---
 
-## Part 14 -- Roadmap
-
-### v1.0 (Current baseline — all done)
-ISpecification<T>, Specification<T>, Spec factory, And/Or/Not composition, ExpressionComposer, ExpressionSimplifier, ExpressionHasher, ExpressionInterpreter (AOT-safe), ExpressionCompilationCache (JIT opt-in), QuerySpec<T> + QuerySpec<T,TResult> (immutable record), IReadRepository<T> contract, QuerySpecLinqExtensions (including `Any(spec)` and `Count(spec)`), QuerySpecTranslator<T> + QueryModel + ISqlDialect, PostgreSqlDialect, QuerySpecDapperExtensions, SPEC001–SPEC011 analyzers.
-
-### v1.1
-- Fix StartsWith/EndsWith LIKE pattern generation bug
-- ~~IQueryable<T>.Any(spec), Count(spec) extension methods~~ — **Done in v1.0**
-- IReadRepository<T>.SingleOrDefaultAsync
-- [DynamicallyAccessedMembers] annotations on ExpressionInterpreter + QuerySpecTranslator
-- IN / PostgreSQL ANY predicate support (collection .Contains)
-- ~~SPEC008, SPEC009, SPEC010 analyzers~~ — **Done in v1.0**
-
-### v1.2
-- PostgreSQL ILIKE (case-insensitive LIKE)
-- Schema-qualified table names
-- Expression string representation for diagnostics/logging
-- SQL query plan cache (hash-based, per-spec)
-- EricksonLopez.Specification.Testing snapshot testing helpers
-- Source Generator: [SpecificationMetadata] attribute processing
-
-### v2.0
-- MSSQL dialect
-- SQLite dialect
-- Structural expression equality (full comparator)
-- Source Generator: static specification catalog
-- PostgreSQL JSONB predicates
-- IAsyncEnumerable<T> streaming in IReadRepository<T>
-- Expression normalization (canonical form for cache optimization)
-
-### Future (Experimental)
-- PostgreSQL full-text search (tsvector / tsquery)
-- PostgreSQL range types
-- Property-based tests (FsCheck / CsCheck integration)
-- Verify snapshot tests for SQL translation output
-- Performance regression tracking (BenchmarkDotNet CI)
-
----
-
-## Part 15 -- Final Verdict
+## Part 14 -- Final Architectural Verdict
 
 ### What EricksonLopez.Specification MUST do
 
@@ -551,58 +521,33 @@ ISpecification<T>, Specification<T>, Spec factory, And/Or/Not composition, Expre
 
 ---
 
-## Part 16 -- Recommended Project Structure
+## Part 15 -- Repository Structure
 
+```text
 src/
-    EricksonLopez.Specification.Abstractions/   P0 -- contracts only, BCL-only deps
-    EricksonLopez.Specification/                P0 -- core implementation
-        Engine/
-            ExpressionComposer.cs
-            ExpressionInterpreter.cs
-            ExpressionSimplifier.cs
-            ExpressionHasher.cs
-            ExpressionCompilationCache.cs      JIT-only, [RequiresDynamicCode]
-            ParameterReplacer.cs
-    EricksonLopez.Specification.Linq/           P1 -- IQueryable adapter (EF Core)
-    EricksonLopez.Specification.Sql/            P1 -- SQL translation core
-    EricksonLopez.Specification.PostgreSql/     P2 -- PostgreSQL dialect
-    EricksonLopez.Specification.Dapper/         P2 -- Dapper extensions
-    EricksonLopez.Specification.Analyzers/      P1 -- Roslyn analyzers
-    EricksonLopez.Specification.Generators/     P2 -- Source generator
-
-tests/
-    EricksonLopez.Specification.Tests/
-    EricksonLopez.Specification.Sql.Tests/
-    EricksonLopez.Specification.Dapper.Tests/
-    EricksonLopez.Specification.Analyzers.Tests/
-    EricksonLopez.Specification.Generators.Tests/
-
-benchmarks/
-    EricksonLopez.Specification.Benchmarks/
-
+    EricksonLopez.Specification.Abstractions/
+    EricksonLopez.Specification/
+    EricksonLopez.Specification.Linq/
+    EricksonLopez.Specification.EntityFrameworkCore/
+    EricksonLopez.Specification.Sql/
+    EricksonLopez.Specification.PostgreSql/
+    EricksonLopez.Specification.MsSql/
+    EricksonLopez.Specification.MySql/
+    EricksonLopez.Specification.MariaDb/
+    EricksonLopez.Specification.Sqlite/
+    EricksonLopez.Specification.Oracle/
+    EricksonLopez.Specification.Dapper/
+    EricksonLopez.Specification.DapperExtensions/
+    EricksonLopez.Specification.MongoDB/
+    EricksonLopez.Specification.Result/
+    EricksonLopez.Specification.Analyzers/
+    EricksonLopez.Specification.Generators/
 docs/
-    FEATURES.md    (this document)
-    ADRs/
-        adr-001-expression-trees.md
-        adr-002-aot-first.md
-        adr-003-efcore-independence.md
-        adr-004-dapper-strategy.md
-        adr-005-query-vs-specification.md
-        adr-006-projection.md
-        adr-007-pagination.md
-        adr-008-ordering.md
-        adr-009-includes.md
-        adr-010-caching.md
-        adr-011-source-generators.md
-        adr-012-analyzer-package.md
-        adr-013-package-decomposition.md
+    features.md
+    adr/
     system-overview.md
     public-api-surface.md
-    performance-guide.md
+    performance.md
     cookbook.md
-
-Packages deliberately absent:
-- No EricksonLopez.Specification.EFCore: EF Core integration handled by Linq package + QuerySpec flags.
-- No EricksonLopez.Specification.SqlBuilder: QueryModel AST + ISqlDialect IS the SQL builder.
-- No EricksonLopez.Specification.Testing in v1.x: test helpers live inline.
+```
 

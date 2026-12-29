@@ -1,7 +1,6 @@
 // Copyright © Erickson Lopez. MIT License.
 using System;
 using System.Linq;
-using EricksonLopez.Specification;
 using Microsoft.EntityFrameworkCore;
 
 namespace EricksonLopez.Specification.EntityFrameworkCore;
@@ -20,16 +19,14 @@ public static class QuerySpecEfCoreExtensions
     /// <param name="asSplitQuery">If <see langword="true"/>, configures the query to use multiple SQL queries (<c>AsSplitQuery</c>).</param>
     /// <param name="ignoreAutoIncludes">If <see langword="true"/>, configures the query to ignore auto-included navigations (<c>IgnoreAutoIncludes</c>).</param>
     /// <returns>The configured queryable.</returns>
-    /// <exception cref="ArgumentNullException"><paramref name="source"/> or <paramref name="specification"/> is <see langword="null"/></exception>
+    /// <exception cref="ArgumentNullException"><paramref name="source"/> or <paramref name="specification"/> is <see langword="null"/>.</exception>
     public static IQueryable<T> Apply<T>(
         this IQueryable<T> source,
         QuerySpec<T> specification,
         bool asSplitQuery = false,
         bool ignoreAutoIncludes = false) where T : class
     {
-        // Stryker disable once Statement : Delegated null validation to EfSpecificationEvaluator.GetQuery
         ArgumentNullException.ThrowIfNull(source);
-        // Stryker disable once Statement : Delegated null validation to EfSpecificationEvaluator.GetQuery
         ArgumentNullException.ThrowIfNull(specification);
 
         if (asSplitQuery)
@@ -55,16 +52,15 @@ public static class QuerySpecEfCoreExtensions
     /// <param name="asSplitQuery">If <see langword="true"/>, configures the query to use multiple SQL queries (<c>AsSplitQuery</c>).</param>
     /// <param name="ignoreAutoIncludes">If <see langword="true"/>, configures the query to ignore auto-included navigations (<c>IgnoreAutoIncludes</c>).</param>
     /// <returns>The configured queryable.</returns>
-    /// <exception cref="ArgumentNullException"><paramref name="source"/> or <paramref name="specification"/> is <see langword="null"/></exception>
+    /// <exception cref="ArgumentNullException"><paramref name="source"/> or <paramref name="specification"/> is <see langword="null"/>.</exception>
+    /// <exception cref="InvalidOperationException"><paramref name="specification"/> does not define a projection selector.</exception>
     public static IQueryable<TResult> Apply<T, TResult>(
         this IQueryable<T> source,
         QuerySpec<T, TResult> specification,
         bool asSplitQuery = false,
         bool ignoreAutoIncludes = false) where T : class
     {
-        // Stryker disable once Statement : Delegated null validation to EfSpecificationEvaluator.GetQuery
         ArgumentNullException.ThrowIfNull(source);
-        // Stryker disable once Statement : Delegated null validation to EfSpecificationEvaluator.GetQuery
         ArgumentNullException.ThrowIfNull(specification);
 
         if (asSplitQuery)
@@ -80,4 +76,3 @@ public static class QuerySpecEfCoreExtensions
         return EfSpecificationEvaluator.GetQuery(source, specification);
     }
 }
-

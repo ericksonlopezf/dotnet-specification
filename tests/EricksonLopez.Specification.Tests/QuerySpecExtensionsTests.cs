@@ -47,7 +47,7 @@ public sealed class QuerySpecExtensionsTests
     }
 
     [Fact]
-    public void HasOrdering_IdentifiesOrderingCorrectly()
+    public void HasOrdering_WithAndWithoutOrderBy_IdentifiesOrderingCorrectly()
     {
         var empty = QuerySpec<Customer>.Empty;
         empty.HasOrdering().Should().BeFalse();
@@ -64,7 +64,7 @@ public sealed class QuerySpecExtensionsTests
     }
 
     [Fact]
-    public void HasPagination_SkipAndTakeCombinations()
+    public void HasPagination_SkipAndTakeCombinations_ReturnsExpectedBoolean()
     {
         var empty = QuerySpec<Customer>.Empty;
         empty.HasPagination().Should().BeFalse();
@@ -87,7 +87,7 @@ public sealed class QuerySpecExtensionsTests
     }
 
     [Fact]
-    public void HasCriteria_IdentifiesCriteriaCorrectly()
+    public void HasCriteria_WithAndWithoutWhere_IdentifiesCriteriaCorrectly()
     {
         var empty = QuerySpec<Customer>.Empty;
         empty.HasCriteria().Should().BeFalse();

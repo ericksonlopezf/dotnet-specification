@@ -13,7 +13,7 @@ namespace EricksonLopez.Specification.Analyzers.Tests;
 public sealed class AsyncInExpressionAnalyzerTests
 {
     [Fact]
-    public void Descriptor_HasCorrectIdAndSeverity()
+    public void Descriptor_Metadata_HasCorrectIdAndSeverity()
     {
         var descriptor = SpecificationDiagnosticDescriptors.AsyncLambdaInExpression;
         descriptor.Id.Should().Be("SPEC009");

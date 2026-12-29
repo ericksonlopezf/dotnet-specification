@@ -8,6 +8,13 @@ on:
     branches: [main]
   workflow_dispatch:
 
+permissions:
+  contents: read
+
+concurrency:
+  group: repo-compliance-${{ github.ref }}
+  cancel-in-progress: true
+
 env:
   DOTNET_NOLOGO: true
   DOTNET_SKIP_FIRST_TIME_EXPERIENCE: true
@@ -25,12 +32,13 @@ jobs:
       - name: Setup .NET
         uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
-          dotnet-version: "10.0.x"
+          dotnet-version: |
+            10.0.x
 
       - name: Setup Node.js
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: "20"
+          node-version: "22.23.4"
 
       - name: Run Standards Verification (Node.js)
         run: node ./scripts/verify-standards.js
@@ -41,6 +49,9 @@ jobs:
 
       - name: Restore dependencies
         run: dotnet restore EricksonLopez.Specifications.slnx
+
+      - name: Verify Zero Vulnerable Dependencies
+        run: dotnet list EricksonLopez.Specifications.slnx package --vulnerable --include-transitive
 
       - name: Build with Strict Diagnostics (TreatWarningsAsErrors)
         run: dotnet build EricksonLopez.Specifications.slnx --no-restore --configuration Release

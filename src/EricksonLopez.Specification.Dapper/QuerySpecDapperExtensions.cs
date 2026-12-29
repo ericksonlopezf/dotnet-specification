@@ -2,8 +2,6 @@
 using System;
 using System.Collections.Generic;
 using System.Data;
-using System.Diagnostics.CodeAnalysis;
-using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Dapper;
@@ -21,7 +19,8 @@ namespace EricksonLopez.Specification.Dapper;
 /// and a <see cref="QuerySpecTranslator{T}"/> for the entity type.
 /// </para>
 /// <para>
-/// All queries are fully parameterized. No SQL injection is possible through the specification API.
+/// All queries are fully parameterized. For Native AOT deployments without dynamic IL generation,
+/// prefer <see cref="SqlConnectionExtensions"/> with explicit <see cref="System.Data.Common.DbDataReader"/> materializers.
 /// </para>
 /// </remarks>
 public static class QuerySpecDapperExtensions
@@ -42,12 +41,9 @@ public static class QuerySpecDapperExtensions
     /// The task result contains all entities matching the specification.
     /// </returns>
     /// <exception cref="ArgumentNullException">
-    /// <paramref name="connection"/>, <paramref name="spec"/>, <paramref name="translator"/>, or <paramref name="dialect"/> is <see langword="null"/>
+    /// <paramref name="connection"/>, <paramref name="spec"/>, <paramref name="translator"/>, or <paramref name="dialect"/> is <see langword="null"/>.
     /// </exception>
-    [RequiresUnreferencedCode(
-        "SQL translation via QuerySpecTranslator uses reflection to extract closure values. " +
-        "See QuerySpecTranslator.Translate for full trimming guidance.")]
-    public static async Task<IEnumerable<T>> QueryAsync<T>(
+    public static Task<IEnumerable<T>> QueryAsync<T>(
         this IDbConnection connection,
         QuerySpec<T> spec,
         QuerySpecTranslator<T> translator,
@@ -71,8 +67,7 @@ public static class QuerySpecDapperExtensions
             commandTimeout: commandTimeout,
             cancellationToken: cancellationToken);
 
-        // Stryker disable once Boolean : Library best practice ConfigureAwait(false) prevents synchronization context capture
-        return await connection.QueryAsync<T>(commandDefinition).ConfigureAwait(false);
+        return connection.QueryAsync<T>(commandDefinition);
     }
 
     /// <summary>
@@ -84,19 +79,16 @@ public static class QuerySpecDapperExtensions
     /// <param name="translator">The translator for mapping the specification to SQL.</param>
     /// <param name="dialect">The SQL dialect to use for rendering.</param>
     /// <param name="transaction">An optional transaction to participate in.</param>
-    /// <param name="commandTimeout">An optional commandTimeout in seconds.</param>
+    /// <param name="commandTimeout">An optional command timeout in seconds.</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>
     /// A task representing the asynchronous operation.
-    /// The task result contains the first matching entity, or <see langword="null"/> if no entity matches.
+    /// The task result contains the first matching entity, or <see langword="default"/> if no entity matches.
     /// </returns>
     /// <exception cref="ArgumentNullException">
-    /// <paramref name="connection"/>, <paramref name="spec"/>, <paramref name="translator"/>, or <paramref name="dialect"/> is <see langword="null"/>
+    /// <paramref name="connection"/>, <paramref name="spec"/>, <paramref name="translator"/>, or <paramref name="dialect"/> is <see langword="null"/>.
     /// </exception>
-    [RequiresUnreferencedCode(
-        "SQL translation via QuerySpecTranslator uses reflection to extract closure values. " +
-        "See QuerySpecTranslator.Translate for full trimming guidance.")]
-    public static async Task<T?> QueryFirstOrDefaultAsync<T>(
+    public static Task<T?> QueryFirstOrDefaultAsync<T>(
         this IDbConnection connection,
         QuerySpec<T> spec,
         QuerySpecTranslator<T> translator,
@@ -110,7 +102,6 @@ public static class QuerySpecDapperExtensions
         ArgumentNullException.ThrowIfNull(translator);
         ArgumentNullException.ThrowIfNull(dialect);
 
-        // Add LIMIT 1 for efficient first-or-default query
         var limitedSpec = spec.TakeCount.HasValue ? spec : spec.Take(1);
 
         var model = translator.Translate(limitedSpec);
@@ -123,8 +114,58 @@ public static class QuerySpecDapperExtensions
             commandTimeout: commandTimeout,
             cancellationToken: cancellationToken);
 
-        // Stryker disable once Boolean : Library best practice ConfigureAwait(false) prevents synchronization context capture
-        return await connection.QueryFirstOrDefaultAsync<T>(commandDefinition).ConfigureAwait(false);
+        return connection.QueryFirstOrDefaultAsync<T>(commandDefinition);
+    }
+
+    /// <summary>
+    /// Executes the specification and returns the single matching result, or default if no entity matches;
+    /// throws <see cref="InvalidOperationException"/> if more than one entity matches.
+    /// </summary>
+    /// <typeparam name="T">The entity type.</typeparam>
+    /// <param name="connection">The database connection.</param>
+    /// <param name="spec">The query specification.</param>
+    /// <param name="translator">The translator for mapping the specification to SQL.</param>
+    /// <param name="dialect">The SQL dialect to use for rendering.</param>
+    /// <param name="transaction">An optional transaction to participate in.</param>
+    /// <param name="commandTimeout">An optional command timeout in seconds.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
+    /// <returns>
+    /// A task representing the asynchronous operation.
+    /// The task result contains the single matching entity, or <see langword="default"/> if no entity matches.
+    /// </returns>
+    /// <exception cref="ArgumentNullException">
+    /// <paramref name="connection"/>, <paramref name="spec"/>, <paramref name="translator"/>, or <paramref name="dialect"/> is <see langword="null"/>.
+    /// </exception>
+    /// <exception cref="InvalidOperationException">More than one entity matches the specification.</exception>
+    public static Task<T?> QuerySingleOrDefaultAsync<T>(
+        this IDbConnection connection,
+        QuerySpec<T> spec,
+        QuerySpecTranslator<T> translator,
+        ISqlDialect dialect,
+        IDbTransaction? transaction = null,
+        int? commandTimeout = null,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(connection);
+        ArgumentNullException.ThrowIfNull(spec);
+        ArgumentNullException.ThrowIfNull(translator);
+        ArgumentNullException.ThrowIfNull(dialect);
+
+        var limitedSpec = spec.TakeCount == 1
+            ? spec
+            : spec.Take(2);
+
+        var model = translator.Translate(limitedSpec);
+        var query = dialect.Render(model);
+
+        var commandDefinition = new CommandDefinition(
+            commandText: query.Sql,
+            parameters: query.Parameters,
+            transaction: transaction,
+            commandTimeout: commandTimeout,
+            cancellationToken: cancellationToken);
+
+        return connection.QuerySingleOrDefaultAsync<T>(commandDefinition);
     }
 
     /// <summary>
@@ -143,12 +184,9 @@ public static class QuerySpecDapperExtensions
     /// The task result contains the count of entities matching the specification's filters.
     /// </returns>
     /// <exception cref="ArgumentNullException">
-    /// <paramref name="connection"/>, <paramref name="spec"/>, <paramref name="translator"/>, or <paramref name="dialect"/> is <see langword="null"/>
+    /// <paramref name="connection"/>, <paramref name="spec"/>, <paramref name="translator"/>, or <paramref name="dialect"/> is <see langword="null"/>.
     /// </exception>
-    [RequiresUnreferencedCode(
-        "SQL translation via QuerySpecTranslator uses reflection to extract closure values. " +
-        "See QuerySpecTranslator.Translate for full trimming guidance.")]
-    public static async Task<int> CountAsync<T>(
+    public static Task<int> CountAsync<T>(
         this IDbConnection connection,
         QuerySpec<T> spec,
         QuerySpecTranslator<T> translator,
@@ -162,7 +200,6 @@ public static class QuerySpecDapperExtensions
         ArgumentNullException.ThrowIfNull(translator);
         ArgumentNullException.ThrowIfNull(dialect);
 
-        // Strip ordering and pagination for count query
         var countSpec = spec with
         {
             OrderClauses = [],
@@ -180,8 +217,7 @@ public static class QuerySpecDapperExtensions
             commandTimeout: commandTimeout,
             cancellationToken: cancellationToken);
 
-        // Stryker disable once Boolean : Library best practice ConfigureAwait(false) prevents synchronization context capture
-        return await connection.ExecuteScalarAsync<int>(commandDefinition).ConfigureAwait(false);
+        return connection.ExecuteScalarAsync<int>(commandDefinition);
     }
 
     /// <summary>
@@ -200,11 +236,8 @@ public static class QuerySpecDapperExtensions
     /// The task result is <see langword="true"/> if at least one entity matches the specification; otherwise, <see langword="false"/>.
     /// </returns>
     /// <exception cref="ArgumentNullException">
-    /// <paramref name="connection"/>, <paramref name="spec"/>, <paramref name="translator"/>, or <paramref name="dialect"/> is <see langword="null"/>
+    /// <paramref name="connection"/>, <paramref name="spec"/>, <paramref name="translator"/>, or <paramref name="dialect"/> is <see langword="null"/>.
     /// </exception>
-    [RequiresUnreferencedCode(
-        "SQL translation via QuerySpecTranslator uses reflection to extract closure values. " +
-        "See QuerySpecTranslator.Translate for full trimming guidance.")]
     public static async Task<bool> AnyAsync<T>(
         this IDbConnection connection,
         QuerySpec<T> spec,
@@ -219,7 +252,6 @@ public static class QuerySpecDapperExtensions
         ArgumentNullException.ThrowIfNull(translator);
         ArgumentNullException.ThrowIfNull(dialect);
 
-        // Use LIMIT 1 for efficient exists check
         var existsSpec = spec with
         {
             OrderClauses = [],
@@ -237,13 +269,7 @@ public static class QuerySpecDapperExtensions
             commandTimeout: commandTimeout,
             cancellationToken: cancellationToken);
 
-        // Stryker disable once Boolean : Library best practice ConfigureAwait(false) prevents synchronization context capture
         var result = await connection.ExecuteScalarAsync<int?>(commandDefinition).ConfigureAwait(false);
         return result.HasValue;
     }
 }
-
-
-
-
-

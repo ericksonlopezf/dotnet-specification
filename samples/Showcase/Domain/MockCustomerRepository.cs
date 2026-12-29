@@ -23,47 +23,22 @@ public sealed class MockCustomerRepository : IReadRepository<Customer>
 
     private static IReadOnlyList<Customer> Filter(QuerySpec<Customer> spec)
     {
-        Expression<Func<Customer, bool>>? predicate = null;
-
-        if (!spec.Criteria.IsEmpty)
-        {
-            predicate = spec.Criteria.Length == 1
-                ? spec.Criteria[0]
-                : ExpressionComposer.AndAll<Customer>(spec.Criteria.AsSpan());
-        }
-
-        IEnumerable<Customer> result = _store;
-
-        if (predicate != null)
-        {
-            var compiled = predicate.Compile();
-            result = Enumerable.Where(result, compiled);
-        }
-
-        foreach (var order in spec.OrderClauses)
-        {
-            var orderKey = order.KeySelector.Compile();
-            result = order.Direction == OrderDirection.Ascending
-                ? Enumerable.OrderBy(result, c => orderKey(c))
-                : Enumerable.OrderByDescending(result, c => orderKey(c));
-        }
-
-        if (spec.SkipCount.HasValue) result = Enumerable.Skip(result, spec.SkipCount.Value);
-        if (spec.TakeCount.HasValue) result = Enumerable.Take(result, spec.TakeCount.Value);
-
-        return result.ToList();
+        return EricksonLopez.Specification.Linq.QuerySpecLinqExtensions.Apply(_store.AsQueryable(), spec).ToList();
     }
 
     /// <inheritdoc/>
     public Task<Customer?> FirstOrDefaultAsync(QuerySpec<Customer> specification, CancellationToken cancellationToken = default)
-        => Task.FromResult(Filter(specification).FirstOrDefault());
+    {
+        var results = Filter(specification);
+        return Task.FromResult(results.Count > 0 ? results[0] : null);
+    }
 
     /// <inheritdoc/>
     public Task<Customer?> SingleOrDefaultAsync(QuerySpec<Customer> specification, CancellationToken cancellationToken = default)
     {
         var results = Filter(specification);
         if (results.Count > 1) throw new InvalidOperationException("Sequence contains more than one element.");
-        return Task.FromResult(results.FirstOrDefault());
+        return Task.FromResult(results.Count > 0 ? results[0] : null);
     }
 
     /// <inheritdoc/>
@@ -97,25 +72,7 @@ public sealed class MockCustomerRepository : IReadRepository<Customer>
         QuerySpec<Customer, TResult> specification,
         CancellationToken cancellationToken = default)
     {
-        if (specification.Selector == null)
-            throw new InvalidOperationException("QuerySpec<T, TResult> requires a Selector.");
-
-        IEnumerable<Customer> result = _store;
-
-        if (!specification.Criteria.IsEmpty)
-        {
-            var predicate = specification.Criteria.Length == 1
-                ? specification.Criteria[0]
-                : ExpressionComposer.AndAll<Customer>(specification.Criteria.AsSpan());
-            result = Enumerable.Where(result, predicate.Compile());
-        }
-
-        if (specification.SkipCount.HasValue) result = Enumerable.Skip(result, specification.SkipCount.Value);
-        if (specification.TakeCount.HasValue) result = Enumerable.Take(result, specification.TakeCount.Value);
-
-        var selector = specification.Selector.Compile();
-        IReadOnlyList<TResult> projected = Enumerable.Select(result, selector).ToList();
-
+        IReadOnlyList<TResult> projected = EricksonLopez.Specification.Linq.QuerySpecLinqExtensions.Apply(_store.AsQueryable(), specification).ToList();
         return Task.FromResult(projected);
     }
 }

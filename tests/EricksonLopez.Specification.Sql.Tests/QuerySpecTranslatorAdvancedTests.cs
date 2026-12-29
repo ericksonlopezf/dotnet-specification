@@ -12,9 +12,7 @@ using Xunit;
 
 namespace EricksonLopez.Specification.Sql.Tests;
 
-// ─────────────────────────────────────────────────────────
 // Advanced and Edge Cases tests for QuerySpecTranslator
-// ─────────────────────────────────────────────────────────
 
 [Collection("QueryPlanCacheCollection")]
 public class QuerySpecTranslatorAdvancedTests : IDisposable
@@ -23,7 +21,7 @@ public class QuerySpecTranslatorAdvancedTests : IDisposable
     public void Dispose() => QueryPlanCache.Clear();
 
     [Fact]
-    public void Constructor_ThrowsOnNullTableName()
+    public void Constructor_NullTableName_ThrowsArgumentNullException()
     {
         var act = () => new QuerySpecTranslator<Customer>("   ");
         act.Should().Throw<ArgumentException>();
@@ -32,7 +30,7 @@ public class QuerySpecTranslatorAdvancedTests : IDisposable
     private class CustomResolver : IColumnNameResolver { public string Resolve(string propertyName) => "X"; }
 
     [Fact]
-    public void Constructor_UsesCustomResolver()
+    public void Constructor_CustomColumnResolver_UsesCustomResolver()
     {
         var translator = new QuerySpecTranslator<Customer>("t", new CustomResolver());
         var spec = QuerySpec<Customer>.Empty.Where(c => c.Name == "A");
@@ -44,7 +42,11 @@ public class QuerySpecTranslatorAdvancedTests : IDisposable
     public void Translate_BothNullColumns_Throws()
     {
         var translator = new QuerySpecTranslator<Customer>("t");
-        var spec = QuerySpec<Customer>.Empty.Where(c => 1 == 1);
+        var p = Expression.Parameter(typeof(Customer), "c");
+        var nonColumnBinary = Expression.Lambda<Func<Customer, bool>>(
+            Expression.Equal(Expression.Constant(1), Expression.Constant(1)),
+            p);
+        var spec = QuerySpec<Customer>.Empty.Where(nonColumnBinary);
         var act = () => translator.Translate(spec);
         act.Should().Throw<NotSupportedException>();
     }
@@ -345,7 +347,7 @@ public class QuerySpecTranslatorAdvancedTests : IDisposable
         model.Parameters.Should().ContainSingle(p => p.Name == cursorNode.ParameterName && Equals(p.Value, 100));
 
         var sqlServerSql = MsSqlDialect.Default.Render(model).Sql;
-        sqlServerSql.Should().Be("SELECT TOP (@_take) * FROM [customers] WHERE [id] < @p1 ORDER BY [id] ASC");
+        sqlServerSql.Should().Be("SELECT TOP (@_take) * FROM [customers] WHERE [id] < @p1 ORDER BY [id] DESC");
     }
 
     [Fact]
@@ -461,7 +463,7 @@ public class QuerySpecTranslatorAdvancedTests : IDisposable
         {
             try
             {
-                object[] args = new object[] { call, parameters, counter };
+                object[] args = new object[] { call, p, parameters, counter };
                 method!.Invoke(new QuerySpecTranslator<Customer>("customers"), args);
             }
             catch (System.Reflection.TargetInvocationException ex)
@@ -485,11 +487,12 @@ public class QuerySpecTranslatorAdvancedTests : IDisposable
 
         var parameters = new List<SqlParameter>();
         int counter = 0;
+        var p = Expression.Parameter(typeof(Customer), "c");
         var actBetween = () =>
         {
             try
             {
-                object[] args = new object[] { emptyCall, parameters, counter };
+                object[] args = new object[] { emptyCall, p, parameters, counter };
                 translateBetweenMethod!.Invoke(translator, args);
             }
             catch (System.Reflection.TargetInvocationException ex)
@@ -500,7 +503,6 @@ public class QuerySpecTranslatorAdvancedTests : IDisposable
         actBetween.Should().Throw<NotSupportedException>()
             .WithMessage("Between() call could not be parsed:*");
 
-        var p = Expression.Parameter(typeof(Customer), "c");
         var idProp = Expression.Property(p, nameof(Customer.Id));
         var scoreProp = Expression.Property(p, nameof(Customer.Score));
 
@@ -511,7 +513,7 @@ public class QuerySpecTranslatorAdvancedTests : IDisposable
         {
             try
             {
-                object[] args = new object[] { call1, parameters, counter };
+                object[] args = new object[] { call1, p, parameters, counter };
                 translateBetweenMethod!.Invoke(translator, args);
             }
             catch (System.Reflection.TargetInvocationException ex)
@@ -528,7 +530,7 @@ public class QuerySpecTranslatorAdvancedTests : IDisposable
         {
             try
             {
-                object[] args = new object[] { call2, parameters, counter };
+                object[] args = new object[] { call2, p, parameters, counter };
                 translateBetweenMethod!.Invoke(translator, args);
             }
             catch (System.Reflection.TargetInvocationException ex)
@@ -545,7 +547,7 @@ public class QuerySpecTranslatorAdvancedTests : IDisposable
         {
             try
             {
-                object[] args = new object[] { callInst0, parameters, counter };
+                object[] args = new object[] { callInst0, p, parameters, counter };
                 translateBetweenMethod!.Invoke(translator, args);
             }
             catch (System.Reflection.TargetInvocationException ex)
@@ -562,7 +564,7 @@ public class QuerySpecTranslatorAdvancedTests : IDisposable
         {
             try
             {
-                object[] args = new object[] { callInst1, parameters, counter };
+                object[] args = new object[] { callInst1, p, parameters, counter };
                 translateBetweenMethod!.Invoke(translator, args);
             }
             catch (System.Reflection.TargetInvocationException ex)
@@ -578,7 +580,7 @@ public class QuerySpecTranslatorAdvancedTests : IDisposable
         {
             try
             {
-                object[] args = new object[] { emptyCall, parameters, counter };
+                object[] args = new object[] { emptyCall, p, parameters, counter };
                 translateFullTextMethod!.Invoke(translator, args);
             }
             catch (System.Reflection.TargetInvocationException ex)
@@ -594,7 +596,7 @@ public class QuerySpecTranslatorAdvancedTests : IDisposable
         {
             try
             {
-                object[] args = new object[] { call1, parameters, counter };
+                object[] args = new object[] { call1, p, parameters, counter };
                 translateFullTextMethod!.Invoke(translator, args);
             }
             catch (System.Reflection.TargetInvocationException ex)
@@ -609,7 +611,7 @@ public class QuerySpecTranslatorAdvancedTests : IDisposable
         {
             try
             {
-                object[] args = new object[] { callInst0, parameters, counter };
+                object[] args = new object[] { callInst0, p, parameters, counter };
                 translateFullTextMethod!.Invoke(translator, args);
             }
             catch (System.Reflection.TargetInvocationException ex)
@@ -625,7 +627,7 @@ public class QuerySpecTranslatorAdvancedTests : IDisposable
         {
             try
             {
-                object[] args = new object[] { emptyCall, parameters, counter };
+                object[] args = new object[] { emptyCall, p, parameters, counter };
                 translateRangeMethod!.Invoke(translator, args);
             }
             catch (System.Reflection.TargetInvocationException ex)
@@ -641,7 +643,7 @@ public class QuerySpecTranslatorAdvancedTests : IDisposable
         {
             try
             {
-                object[] args = new object[] { call1, parameters, counter };
+                object[] args = new object[] { call1, p, parameters, counter };
                 translateRangeMethod!.Invoke(translator, args);
             }
             catch (System.Reflection.TargetInvocationException ex)
@@ -656,7 +658,7 @@ public class QuerySpecTranslatorAdvancedTests : IDisposable
         {
             try
             {
-                object[] args = new object[] { call2, parameters, counter };
+                object[] args = new object[] { call2, p, parameters, counter };
                 translateRangeMethod!.Invoke(translator, args);
             }
             catch (System.Reflection.TargetInvocationException ex)
@@ -671,7 +673,7 @@ public class QuerySpecTranslatorAdvancedTests : IDisposable
         {
             try
             {
-                object[] args = new object[] { callInst0, parameters, counter };
+                object[] args = new object[] { callInst0, p, parameters, counter };
                 translateRangeMethod!.Invoke(translator, args);
             }
             catch (System.Reflection.TargetInvocationException ex)
@@ -686,7 +688,7 @@ public class QuerySpecTranslatorAdvancedTests : IDisposable
         {
             try
             {
-                object[] args = new object[] { callInst1, parameters, counter };
+                object[] args = new object[] { callInst1, p, parameters, counter };
                 translateRangeMethod!.Invoke(translator, args);
             }
             catch (System.Reflection.TargetInvocationException ex)
@@ -807,7 +809,8 @@ public class QuerySpecTranslatorAdvancedTests : IDisposable
     [Fact]
     public void Translate_ExtractConstantValue_AdditionalCases()
     {
-        var method = typeof(QuerySpecTranslator<Customer>).GetMethod("ExtractConstantValue", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!;
+        var method = typeof(QuerySpecTranslator<Customer>).GetMethod("TryExtractConstantValue", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!;
+        var rootParam = Expression.Parameter(typeof(Customer), "c");
 
         // Instance property on closure object
         var holder = new TestHolderClass { PropVal = 77, FieldVal = 88 };
@@ -821,25 +824,32 @@ public class QuerySpecTranslatorAdvancedTests : IDisposable
         var modelField = translator.Translate(specField);
         modelField.Parameters[0].Value.Should().Be(88);
 
-        // Unary non-convert
+        // Unary negate constant (-5)
         var unaryNegate = Expression.Negate(Expression.Constant(5));
-        method.Invoke(null, new object[] { unaryNegate }).Should().BeNull();
+        object?[] negateArgs = [unaryNegate, rootParam, null];
+        ((bool)method.Invoke(null, negateArgs)!).Should().BeTrue();
+        negateArgs[2].Should().Be(-5);
 
-        // Field on null instance expression
+        // Field on null instance expression throws InvalidOperationException fail-closed
         var fieldOnNull = Expression.Field(Expression.Constant(null, typeof(TestHolderClass)), nameof(TestHolderClass.FieldVal));
-        method.Invoke(null, new object[] { fieldOnNull }).Should().BeNull();
+        Action actFieldNull = () => method.Invoke(null, [fieldOnNull, rootParam, null]);
+        actFieldNull.Should().Throw<System.Reflection.TargetInvocationException>()
+            .WithInnerException<InvalidOperationException>();
 
-        // Property on null instance expression
+        // Property on null instance expression throws InvalidOperationException fail-closed
         var propOnNull = Expression.Property(Expression.Constant(null, typeof(TestHolderClass)), nameof(TestHolderClass.PropVal));
-        method.Invoke(null, new object[] { propOnNull }).Should().BeNull();
+        Action actPropNull = () => method.Invoke(null, [propOnNull, rootParam, null]);
+        actPropNull.Should().Throw<System.Reflection.TargetInvocationException>()
+            .WithInnerException<InvalidOperationException>();
 
-        // Write-only property
+        // Write-only property returns false
         var writeOnlyProp = Expression.Property(Expression.Constant(new TestWriteOnlyClass()), nameof(TestWriteOnlyClass.WriteOnlyProp));
-        method.Invoke(null, new object[] { writeOnlyProp }).Should().BeNull();
+        object?[] writeOnlyArgs = [writeOnlyProp, rootParam, null];
+        ((bool)method.Invoke(null, writeOnlyArgs)!).Should().BeFalse();
     }
 
     [Fact]
-    public void Translate_RecordsActivity()
+    public void Translate_ActiveActivityListener_RecordsActivity()
     {
         using var activityListener = new ActivityListener
         {

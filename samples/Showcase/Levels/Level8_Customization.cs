@@ -1,11 +1,10 @@
 // Copyright © Erickson Lopez. MIT License.
 using System;
 using System.Collections.Generic;
-using System.Linq;
 using System.Text;
-using System.Threading;
 using System.Threading.Tasks;
 using EricksonLopez.Specification.Showcase.Domain;
+using EricksonLopez.Specification.Showcase.Support;
 using EricksonLopez.Specification.Sql;
 using EricksonLopez.Specification.Sqlite;
 using Microsoft.Extensions.Logging;
@@ -22,7 +21,10 @@ public sealed class Level8_Customization : ILevel
     private readonly ILogger<Level8_Customization> _logger;
 
     /// <inheritdoc/>
-    public string Name => "Level 8 — Customization";
+    public int LevelNumber => 8;
+
+    /// <inheritdoc/>
+    public string Title => "Level 08 — Custom Extensibility & Seam Replacement";
 
     /// <inheritdoc/>
     public string Description => "Custom implementations of IColumnNameResolver and ISqlDialect. Extension without modifying core library.";
@@ -30,24 +32,22 @@ public sealed class Level8_Customization : ILevel
     /// <summary>
     /// Initializes a new instance of the level.
     /// </summary>
-    /// <param name="logger">The logger used for output.</param>
+    /// <param name="logger">The logger for diagnostic output.</param>
     public Level8_Customization(ILogger<Level8_Customization> logger)
     {
         _logger = logger;
     }
 
     /// <inheritdoc/>
-    public Task ExecuteAsync()
+    public Task RunAsync()
     {
-        _logger.LogInformation("--- {Name} ---", Name);
+        _logger.LogInformation("--- {Title} ---", Title);
 
-        // ─────────────────────────────────────────────────────────────────
         // 1. IColumnNameResolver — multiple implementations
         //    SnakeCaseColumnNameResolver.Default: IsActive → is_active
         //    VerbatimColumnNameResolver.Default:  IsActive → IsActive
         //    LegacyDbColumnNameResolver (custom): IsActive → TBL_COL_ISACTIVE
         //    ExplicitMappingColumnNameResolver:   explicit dictionary mapping
-        // ─────────────────────────────────────────────────────────────────
         _logger.LogInformation("[IColumnNameResolver] Comparing resolvers:");
 
         var snake = SnakeCaseColumnNameResolver.Default;
@@ -74,9 +74,15 @@ public sealed class Level8_Customization : ILevel
                 explicit_.Resolve(prop));
         }
 
-        // ─────────────────────────────────────────────────────────────────
+        // 1b. Source-generated zero-reflection IColumnNameResolvers ([SpecColumnResolver])
+        _logger.LogInformation(
+            "[Generated Resolvers] TotalPurchases -> Snake={S} | Pascal={P} | Camel={C} | Exact={E}",
+            CustomerSnakeCaseResolver.Instance.Resolve(nameof(Customer.TotalPurchases)),
+            CustomerPascalCaseResolver.Instance.Resolve(nameof(Customer.TotalPurchases)),
+            CustomerCamelCaseResolver.Instance.Resolve(nameof(Customer.TotalPurchases)),
+            CustomerExactResolver.Instance.Resolve(nameof(Customer.TotalPurchases)));
+
         // 2. Custom resolver usage with QuerySpecTranslator
-        // ─────────────────────────────────────────────────────────────────
         var spec = QuerySpec<Customer>.Empty
             .Where(c => c.IsActive)
             .Where(c => c.TotalPurchases > 5)
@@ -95,9 +101,7 @@ public sealed class Level8_Customization : ILevel
 
         _logger.LogInformation("[VerbatimResolver] SQL: {Sql}", verbatimQuery.Sql);
 
-        // ─────────────────────────────────────────────────────────────────
         // 3. ISqlDialect — full custom implementation
-        // ─────────────────────────────────────────────────────────────────
         var legacyDialect = new LegacyReportingDialect();
         var standardTranslator = new QuerySpecTranslator<Customer>("customers");
         var model = standardTranslator.Translate(spec);
@@ -108,9 +112,7 @@ public sealed class Level8_Customization : ILevel
         _logger.LogInformation("[ISqlDialect Custom] Parameter prefix: '{P}'", legacyDialect.ParameterPrefix);
         _logger.LogInformation("[ISqlDialect Custom] QuoteIdentifier: '{Q}'", legacyDialect.QuoteIdentifier("my_table"));
 
-        // ─────────────────────────────────────────────────────────────────
         // 4. Custom Parameterized Specifications
-        // ─────────────────────────────────────────────────────────────────
         var vip10 = new VipCustomerSpecification(minimumPurchases: 10);
         var vip50 = new VipCustomerSpecification(minimumPurchases: 50);
         var recent = new RecentCustomerSpecification(daysBack: 7);
@@ -143,36 +145,24 @@ public sealed class Level8_Customization : ILevel
             => _map.TryGetValue(propertyName, out var col) ? col : propertyName;
     }
 
-    private sealed class LegacyReportingDialect : ISqlDialect
+    private sealed class LegacyReportingDialect : SqlDialectBase
     {
-        public string DialectName => "LegacyReporting";
+        public override string DialectName => "LegacyReporting";
 
-        public string ParameterPrefix => ":";
+        public override string ParameterPrefix => ":";
 
-        public string QuoteIdentifier(string identifier)
+        public override string QuoteIdentifier(string identifier)
         {
             ArgumentException.ThrowIfNullOrWhiteSpace(identifier);
+            RejectNullCharacters(identifier, nameof(identifier));
             return identifier.ToUpperInvariant();
         }
 
-        public SqlQuery Render(QueryModel model)
+        protected override void RenderPagination(StringBuilder sql, QueryModel model, Dictionary<string, object?> parameters)
         {
+            ArgumentNullException.ThrowIfNull(sql);
             ArgumentNullException.ThrowIfNull(model);
-
-            var sql = new StringBuilder(128);
-            var parameters = new Dictionary<string, object?>();
-
-            foreach (var p in model.Parameters)
-                parameters[p.Name] = p.Value;
-
-            sql.Append("SELECT * FROM ");
-            sql.Append(QuoteIdentifier(model.TableName));
-
-            if (!model.Filters.IsEmpty)
-            {
-                sql.Append(" WHERE ");
-                sql.Append("/* FILTERS APPLIED */");
-            }
+            ArgumentNullException.ThrowIfNull(parameters);
 
             if (model.Take.HasValue)
             {
@@ -180,8 +170,6 @@ public sealed class Level8_Customization : ILevel
                 sql.Append($") WHERE ROWNUM <= :{model.Parameters.Length + 1}");
                 parameters[$"p{model.Parameters.Length + 1}"] = model.Take.Value;
             }
-
-            return new SqlQuery { Sql = sql.ToString(), Parameters = parameters };
         }
     }
 }

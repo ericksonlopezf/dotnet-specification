@@ -1,4 +1,4 @@
-<!-- Copyright © Erickson Lopez. MIT License. -->
+﻿<!-- Copyright © Erickson Lopez. MIT License. -->
 # When to Use the Specification Pattern in DDD
 
 ## Overview
@@ -33,7 +33,7 @@ flowchart TD
     Q2 -- No --> Q3{"Does it perform side-effects, state mutations,\nor external I/O (APIs, payment gateways)?"}
     Q3 -- Yes --> DS["Implement as a Domain Service or Application Service\n(e.g., OrderProcessingService)"]
     Q3 -- No --> Q4{"Is it a pure, composable predicate evaluating\nwhether an entity satisfies business criteria?"}
-    Q4 -- Yes --> Spec["✅ Implement as a Specification<T>\n(Pure, immutable, composable expression tree)"]
+    Q4 -- Yes --> Spec["✅ Implement as a Specification&lt;T&gt;\n(Pure, immutable, composable expression tree)"]
     Q4 -- No --> AppPolicy["Implement as Application Policy / Middleware"]
 ```
 

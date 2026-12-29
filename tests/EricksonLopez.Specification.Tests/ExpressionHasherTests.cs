@@ -91,7 +91,7 @@ public sealed class ExpressionHasherTests
     }
 
     [Fact]
-    public void HashVisitor_VisitMethodCall()
+    public void HashVisitor_MethodCallExpression_HashesDeterministically()
     {
         var method = typeof(string).GetMethod("ToUpper", Type.EmptyTypes);
         var expr = Expression.Call(Expression.Constant("a"), method!);
@@ -259,7 +259,7 @@ public sealed class ExpressionHasherTests
     public static string? MutableStaticNullProp { get; set; } = null;
 
     [Fact]
-    public void ComputeHash_StaticField_SameMemberDifferentValue_ProducesDifferentHash()
+    public void ComputeHash_StaticField_MutatingValue_PreservesImmutableStructuralHash()
     {
         Expression<Func<int>> expr = () => MutableStaticField;
 
@@ -269,11 +269,11 @@ public sealed class ExpressionHasherTests
         MutableStaticField = 20;
         var hash2 = ExpressionHasher.ComputeHash(expr);
 
-        hash1.Should().NotBe(hash2);
+        hash1.Should().Be(hash2);
     }
 
     [Fact]
-    public void ComputeHash_StaticProperty_SameMemberDifferentValue_ProducesDifferentHash()
+    public void ComputeHash_StaticProperty_MutatingValue_PreservesImmutableStructuralHash()
     {
         Expression<Func<int>> expr = () => MutableStaticProp;
 
@@ -283,11 +283,11 @@ public sealed class ExpressionHasherTests
         MutableStaticProp = 200;
         var hash2 = ExpressionHasher.ComputeHash(expr);
 
-        hash1.Should().NotBe(hash2);
+        hash1.Should().Be(hash2);
     }
 
     [Fact]
-    public void ComputeHash_StaticProperty_NullVsNonNull_ProducesDifferentHash()
+    public void ComputeHash_StaticProperty_NullVsNonNull_PreservesImmutableStructuralHash()
     {
         Expression<Func<string?>> expr = () => MutableStaticNullProp;
 
@@ -297,7 +297,7 @@ public sealed class ExpressionHasherTests
         MutableStaticNullProp = "non-null";
         var hash2 = ExpressionHasher.ComputeHash(expr);
 
-        hash1.Should().NotBe(hash2);
+        hash1.Should().Be(hash2);
     }
 
     [Fact]
@@ -350,25 +350,11 @@ public sealed class ExpressionHasherTests
     }
 
     [Fact]
-    public void GetStaticMemberValue_InstancePropertyAndNullGetter_ReturnsNull()
+    public void HashVisitor_PublicSurface_DoesNotExposeGetStaticMemberValueHelper()
     {
         var visitorType = typeof(ExpressionHasher).GetNestedType("HashVisitor", BindingFlags.NonPublic)!;
-        var method = visitorType.GetMethod("GetStaticMemberValue", BindingFlags.NonPublic | BindingFlags.Static)!;
-
-        // Instance property should return null
-        var instanceProp = typeof(Customer).GetProperty(nameof(Customer.Name))!;
-        var resultInstance = method.Invoke(null, new object[] { instanceProp });
-        resultInstance.Should().BeNull();
-
-        // Write-only property with null GetMethod should return null
-        var writeOnlyProp = typeof(ExpressionEqualityComparerTests_CustomType).GetProperty(nameof(ExpressionEqualityComparerTests_CustomType.WriteOnlyValue))!;
-        var resultWriteOnly = method.Invoke(null, new object[] { writeOnlyProp });
-        resultWriteOnly.Should().BeNull();
-
-        // Non-property, non-field member should return null
-        var dummyMethod = typeof(ExpressionHasherTests).GetMethod(nameof(DummyUnaryMethod))!;
-        var resultMethod = method.Invoke(null, new object[] { dummyMethod });
-        resultMethod.Should().BeNull();
+        var method = visitorType.GetMethod("GetStaticMemberValue", BindingFlags.NonPublic | BindingFlags.Static);
+        method.Should().BeNull("SPEC-AUD-0010 removed side-effecting static getter invocation from ExpressionHasher");
     }
 }
 

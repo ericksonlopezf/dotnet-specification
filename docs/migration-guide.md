@@ -1,5 +1,8 @@
 # Migration Guide
 
+> [!NOTE]
+> Upgrading from `2.0.0` to `3.0.0`? See the dedicated [v2.0.0 to v3.0.0 Migration Guide](migration-v3.md).
+
 ## From `Ardalis.Specification` to `EricksonLopez.Specification`
 
 > [!TIP]
@@ -29,17 +32,17 @@ public class ActiveUsersSpec : Specification<User>
 
 **EricksonLopez.Specification:**
 ```csharp
-// 1. Domain: Pure rule
-public class ActiveUserSpec : Specification<User>
-{
-    protected override Expression<Func<User, bool>> BuildExpression() => u => u.IsActive;
-}
-
 // 2. Application: Query Assembly
 var spec = QuerySpec<User>.Empty
     .And(new ActiveUserSpec())
     .OrderBy(u => u.Name);
 // NOTE: `Includes` are not part of QuerySpec as they are an abstraction leak of EF Core. If you need Includes, define them in your IReadRepository implementation, not in the generic Specification.
+
+// 1. Domain: Pure rule
+public class ActiveUserSpec : Specification<User>
+{
+    protected override Expression<Func<User, bool>> BuildExpression() => u => u.IsActive;
+}
 ```
 
 ### 2. Changing Invocation in Repositories

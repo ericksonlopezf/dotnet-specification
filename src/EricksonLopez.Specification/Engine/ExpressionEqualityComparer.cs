@@ -9,9 +9,9 @@ using System.Reflection;
 namespace EricksonLopez.Specification;
 
 /// <summary>
-/// Provides a deep structural equality comparison for expression trees.
+/// Provides a deep structural equality comparison for expression trees with lexical De Bruijn parameter binding.
 /// </summary>
-public sealed class ExpressionEqualityComparer : IEqualityComparer<Expression?>
+internal sealed class ExpressionEqualityComparer : IEqualityComparer<Expression?>
 {
     /// <summary>
     /// Gets the default singleton instance of the comparer.
@@ -25,19 +25,36 @@ public sealed class ExpressionEqualityComparer : IEqualityComparer<Expression?>
     [ThreadStatic]
     private static int s_depth;
 
+    [ThreadStatic]
+    private static List<(ParameterExpression X, ParameterExpression Y)>? s_parameterBindings;
+
     /// <inheritdoc/>
-    [SuppressMessage("Design", "CA1065:Do not raise exceptions in unexpected locations", Justification = "Guards against StackOverflowException DoS attack on deeply nested ASTs.")]
+    [SuppressMessage("Design", "CA1065:Do not raise exceptions in unexpected locations",
+        Justification = "Guards against StackOverflowException DoS attack on deeply nested ASTs.")]
     public bool Equals(Expression? x, Expression? y)
     {
         if (s_depth > MaxDepth)
+        {
             throw new InvalidOperationException($"Expression tree exceeds maximum supported equality depth of {MaxDepth}.");
+        }
 
         s_depth++;
         try
         {
-            if (ReferenceEquals(x, y)) return true;
-            if (x is null || y is null) return false;
-            if (x.NodeType != y.NodeType || x.Type != y.Type) return false;
+            if (ReferenceEquals(x, y))
+            {
+                return s_parameterBindings is null || s_parameterBindings.Count == 0 || AreSharedParametersAligned(x);
+            }
+
+            if (x is null || y is null)
+            {
+                return false;
+            }
+
+            if (x.NodeType != y.NodeType || x.Type != y.Type)
+            {
+                return false;
+            }
 
             return x switch
             {
@@ -55,6 +72,7 @@ public sealed class ExpressionEqualityComparer : IEqualityComparer<Expression?>
                 MemberInitExpression m => EqualsMemberInit(m, (MemberInitExpression)y),
                 ListInitExpression l => EqualsListInit(l, (ListInitExpression)y),
                 TypeBinaryExpression t => EqualsTypeBinary(t, (TypeBinaryExpression)y),
+                DefaultExpression => true,
                 _ => false
             };
         }
@@ -64,10 +82,39 @@ public sealed class ExpressionEqualityComparer : IEqualityComparer<Expression?>
         }
     }
 
+    private static bool AreSharedParametersAligned(Expression? node)
+    {
+        if (node is not ParameterExpression p || s_parameterBindings is null)
+        {
+            return true;
+        }
+
+        int indexX = -1;
+        int indexY = -1;
+        for (int i = s_parameterBindings.Count - 1; i >= 0; i--)
+        {
+            if (indexX < 0 && ReferenceEquals(s_parameterBindings[i].X, p))
+            {
+                indexX = i;
+            }
+
+            if (indexY < 0 && ReferenceEquals(s_parameterBindings[i].Y, p))
+            {
+                indexY = i;
+            }
+        }
+
+        return indexX == indexY;
+    }
+
     /// <inheritdoc/>
     public int GetHashCode(Expression? obj)
     {
-        if (obj is null) return 0;
+        if (obj is null)
+        {
+            return 0;
+        }
+
         return ExpressionHasher.ComputeHash(obj);
     }
 
@@ -90,39 +137,164 @@ public sealed class ExpressionEqualityComparer : IEqualityComparer<Expression?>
         Equals(x.Object, y.Object) &&
         EqualsReadOnlyCollection(x.Arguments, y.Arguments);
 
-    private bool EqualsMember(MemberExpression x, MemberExpression y)
-    {
-        if (x.Member != y.Member) return false;
+    private bool EqualsMember(MemberExpression x, MemberExpression y) =>
+        x.Member == y.Member &&
+        Equals(x.Expression, y.Expression);
 
-        // Stryker disable once Logical : Provably equivalent; x.Member == y.Member implies identical static/instance kind
-        if (x.Expression is null && y.Expression is null)
+    private static bool EqualsConstant(ConstantExpression x, ConstantExpression y)
+    {
+        if (ReferenceEquals(x.Value, y.Value))
         {
-            var valX = GetStaticMemberValue(x.Member);
-            var valY = GetStaticMemberValue(y.Member);
-            return Equals(valX, valY);
+            return true;
         }
 
-        return Equals(x.Expression, y.Expression);
+        if (x.Value is null || y.Value is null)
+        {
+            return false;
+        }
+
+        var typeX = x.Value.GetType();
+        var typeY = y.Value.GetType();
+        if (typeX != typeY)
+        {
+            return false;
+        }
+
+        if (ClosureConstantExtractor.IsExtractableRootType(typeX))
+        {
+            return EqualsClosure(x.Value, y.Value, typeX);
+        }
+
+        return Equals(x.Value, y.Value);
     }
 
-    private static object? GetStaticMemberValue(MemberInfo member)
+    [UnconditionalSuppressMessage("Trimming", "IL2070",
+        Justification = "Compiler-generated display classes and Specification subclasses preserve captured state fields.")]
+    private static bool EqualsClosure(object x, object y, Type type, HashSet<object>? visited = null)
     {
-        if (member is PropertyInfo pi && (pi.GetMethod?.IsStatic ?? false))
-            return pi.GetValue(null);
-        if (member is FieldInfo fi && fi.IsStatic)
-            return fi.GetValue(null);
-        return null;
+        visited ??= new HashSet<object>(ReferenceEqualityComparer.Instance);
+        if (!visited.Add(x))
+        {
+            return true;
+        }
+
+        var fields = type.GetFields(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)
+                         .OrderBy(f => f.Name, StringComparer.Ordinal);
+
+        foreach (var field in fields)
+        {
+            if (field.FieldType.IsGenericType && field.FieldType.GetGenericTypeDefinition() == typeof(Lazy<>))
+            {
+                continue;
+            }
+
+            if (typeof(Delegate).IsAssignableFrom(field.FieldType))
+            {
+                continue;
+            }
+
+            var valX = field.GetValue(x);
+            var valY = field.GetValue(y);
+
+            if (ReferenceEquals(valX, valY))
+            {
+                continue;
+            }
+
+            if (valX is null || valY is null)
+            {
+                return false;
+            }
+
+            var valType = valX.GetType();
+            if (valType != valY.GetType())
+            {
+                return false;
+            }
+
+            if (ClosureConstantExtractor.IsExtractableRootType(valType))
+            {
+                if (!EqualsClosure(valX, valY, valType, visited))
+                {
+                    return false;
+                }
+            }
+            else if (!Equals(valX, valY))
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
 
-    private static bool EqualsConstant(ConstantExpression x, ConstantExpression y) =>
-        Equals(x.Value, y.Value);
+    private static bool EqualsParameter(ParameterExpression x, ParameterExpression y)
+    {
+        if (x.Type != y.Type || x.IsByRef != y.IsByRef)
+        {
+            return false;
+        }
 
-    private static bool EqualsParameter(ParameterExpression x, ParameterExpression y) =>
-        x.Type == y.Type; // Parameters are structurally equal if types match.
+        var bindings = s_parameterBindings;
+        if (bindings is not null && bindings.Count > 0)
+        {
+            int indexX = -1;
+            int indexY = -1;
+            for (int i = bindings.Count - 1; i >= 0; i--)
+            {
+                if (indexX < 0 && ReferenceEquals(bindings[i].X, x))
+                {
+                    indexX = i;
+                }
 
-    private bool EqualsLambda(LambdaExpression x, LambdaExpression y) =>
-        EqualsReadOnlyCollection(x.Parameters, y.Parameters) &&
-        Equals(x.Body, y.Body);
+                if (indexY < 0 && ReferenceEquals(bindings[i].Y, y))
+                {
+                    indexY = i;
+                }
+            }
+
+            if (indexX >= 0 || indexY >= 0)
+            {
+                return indexX == indexY;
+            }
+        }
+
+        // Unbound free parameters outside any LambdaExpression must match by name and type.
+        return string.Equals(x.Name, y.Name, StringComparison.Ordinal);
+    }
+
+    private bool EqualsLambda(LambdaExpression x, LambdaExpression y)
+    {
+        if (x.Parameters.Count != y.Parameters.Count)
+        {
+            return false;
+        }
+
+        for (int i = 0; i < x.Parameters.Count; i++)
+        {
+            if (x.Parameters[i].Type != y.Parameters[i].Type ||
+                x.Parameters[i].IsByRef != y.Parameters[i].IsByRef)
+            {
+                return false;
+            }
+        }
+
+        var bindings = s_parameterBindings ??= [];
+        int startCount = bindings.Count;
+        for (int i = 0; i < x.Parameters.Count; i++)
+        {
+            bindings.Add((x.Parameters[i], y.Parameters[i]));
+        }
+
+        try
+        {
+            return Equals(x.Body, y.Body);
+        }
+        finally
+        {
+            bindings.RemoveRange(startCount, x.Parameters.Count);
+        }
+    }
 
     private bool EqualsConditional(ConditionalExpression x, ConditionalExpression y) =>
         Equals(x.Test, y.Test) &&
@@ -155,15 +327,21 @@ public sealed class ExpressionEqualityComparer : IEqualityComparer<Expression?>
 
     private bool EqualsMemberBinding(MemberBinding x, MemberBinding y)
     {
-        if (x.BindingType != y.BindingType) return false;
-        if (x.Member != y.Member) return false;
+        if (x.BindingType != y.BindingType)
+        {
+            return false;
+        }
+
+        if (x.Member != y.Member)
+        {
+            return false;
+        }
 
         return x switch
         {
             MemberAssignment ma => Equals(ma.Expression, ((MemberAssignment)y).Expression),
             MemberMemberBinding mb => EqualsReadOnlyCollection(mb.Bindings, ((MemberMemberBinding)y).Bindings, EqualsMemberBinding),
             MemberListBinding mlb => EqualsReadOnlyCollection(mlb.Initializers, ((MemberListBinding)y).Initializers, EqualsElementInit),
-            // Stryker disable once Boolean : Exhaustive on BCL MemberBinding hierarchy
             _ => false
         };
     }
@@ -172,16 +350,31 @@ public sealed class ExpressionEqualityComparer : IEqualityComparer<Expression?>
         x.AddMethod == y.AddMethod &&
         EqualsReadOnlyCollection(x.Arguments, y.Arguments);
 
+    [SuppressMessage("Performance", "CA1859:Use concrete types when possible for improved performance",
+        Justification = "Generic overload supports polymorphic expression collections and reflective unit tests.")]
     private bool EqualsReadOnlyCollection<T>(IReadOnlyList<T>? x, IReadOnlyList<T>? y) where T : Expression
     {
-        if (ReferenceEquals(x, y)) return true;
-        // Stryker disable once Logical, Boolean : Defensive null guard; BCL expression properties return non-null collections
-        if (x is null || y is null) return false;
-        if (x.Count != y.Count) return false;
+        if (ReferenceEquals(x, y))
+        {
+            return true;
+        }
+
+        if (x is null || y is null)
+        {
+            return false;
+        }
+
+        if (x.Count != y.Count)
+        {
+            return false;
+        }
 
         for (int i = 0; i < x.Count; i++)
         {
-            if (!Equals(x[i], y[i])) return false;
+            if (!Equals(x[i], y[i]))
+            {
+                return false;
+            }
         }
 
         return true;
@@ -189,15 +382,27 @@ public sealed class ExpressionEqualityComparer : IEqualityComparer<Expression?>
 
     private static bool EqualsReadOnlyCollection<T>(IReadOnlyList<T>? x, IReadOnlyList<T>? y, Func<T, T, bool> equals)
     {
-        // Stryker disable once Boolean : Defensive ReferenceEquals check; BCL always allocates distinct ReadOnlyCollection wrappers for expression tree bindings
-        if (ReferenceEquals(x, y)) return true;
-        // Stryker disable once Logical, Boolean : Defensive null guard; BCL expression properties return non-null collections
-        if (x is null || y is null) return false;
-        if (x.Count != y.Count) return false;
+        if (ReferenceEquals(x, y))
+        {
+            return true;
+        }
+
+        if (x is null || y is null)
+        {
+            return false;
+        }
+
+        if (x.Count != y.Count)
+        {
+            return false;
+        }
 
         for (int i = 0; i < x.Count; i++)
         {
-            if (!equals(x[i], y[i])) return false;
+            if (!equals(x[i], y[i]))
+            {
+                return false;
+            }
         }
 
         return true;
@@ -205,14 +410,27 @@ public sealed class ExpressionEqualityComparer : IEqualityComparer<Expression?>
 
     private static bool EqualsReadOnlyCollection(System.Collections.ObjectModel.ReadOnlyCollection<MemberInfo>? x, System.Collections.ObjectModel.ReadOnlyCollection<MemberInfo>? y)
     {
-        if (ReferenceEquals(x, y)) return true;
-        if (x is null || y is null) return false;
-        // Stryker disable once Boolean : Defensive count check; BCL NewExpression constructor argument validation guarantees member count equals constructor parameter count
-        if (x.Count != y.Count) return false;
+        if (ReferenceEquals(x, y))
+        {
+            return true;
+        }
+
+        if (x is null || y is null)
+        {
+            return false;
+        }
+
+        if (x.Count != y.Count)
+        {
+            return false;
+        }
 
         for (int i = 0; i < x.Count; i++)
         {
-            if (x[i] != y[i]) return false;
+            if (x[i] != y[i])
+            {
+                return false;
+            }
         }
 
         return true;

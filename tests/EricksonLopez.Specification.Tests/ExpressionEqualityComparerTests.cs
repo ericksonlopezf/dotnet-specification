@@ -268,11 +268,17 @@ public class ExpressionEqualityComparerTests
     }
 
     [Fact]
-    public void Equals_UnsupportedExpression_ReturnsFalse()
+    public void Equals_DefaultExpressionAndUnsupportedExpression_EvaluatesStructurally()
     {
-        var expr1 = Expression.Empty();
-        var expr2 = Expression.Empty();
-        _comparer.Equals(expr1, expr2).Should().BeFalse();
+        var defaultInt1 = Expression.Default(typeof(int));
+        var defaultInt2 = Expression.Default(typeof(int));
+        var defaultLong = Expression.Default(typeof(long));
+        _comparer.Equals(defaultInt1, defaultInt2).Should().BeTrue();
+        _comparer.Equals(defaultInt1, defaultLong).Should().BeFalse();
+
+        var block1 = Expression.Block(Expression.Constant(1));
+        var block2 = Expression.Block(Expression.Constant(1));
+        _comparer.Equals(block1, block2).Should().BeFalse();
     }
 
     [Fact]
@@ -743,14 +749,13 @@ public class ExpressionEqualityComparerTests
     }
 
     [Fact]
-    public void Equals_StaticMember_ChangingValue_ReturnsFalse()
+    public void Equals_StaticMember_ChangingValue_ComparesStructurallyWithoutInvokingGetter()
     {
-        // When static property returns different values upon consecutive calls,
-        // EqualsMember must return false. If the static value check block were removed,
-        // it would fall through to comparing expressions (null == null) and return true.
+        // Volatile static property getters (e.g., DateTime.UtcNow) must NEVER be invoked during AST structural equality:
+        // two MemberExpressions referencing the same static property have identical structural AST shape.
         Expression<Func<int>> expr1 = () => ChangingProp;
         Expression<Func<int>> expr2 = () => ChangingProp;
-        _comparer.Equals(expr1.Body, expr2.Body).Should().BeFalse();
+        _comparer.Equals(expr1.Body, expr2.Body).Should().BeTrue();
     }
 
     [Fact]
@@ -766,24 +771,10 @@ public class ExpressionEqualityComparerTests
     }
 
     [Fact]
-    public void GetStaticMemberValue_InstancePropertyAndNullGetter_ReturnsNull()
+    public void StaticMemberComparison_PublicSurface_DoesNotExposeGetStaticMemberValueHelper()
     {
-        var method = typeof(ExpressionEqualityComparer).GetMethod("GetStaticMemberValue", BindingFlags.NonPublic | BindingFlags.Static)!;
-
-        // Instance property should return null
-        var instanceProp = typeof(Customer).GetProperty(nameof(Customer.Name))!;
-        var resultInstance = method.Invoke(null, new object[] { instanceProp });
-        resultInstance.Should().BeNull();
-
-        // Write-only property with null GetMethod should return null
-        var writeOnlyProp = typeof(ExpressionEqualityComparerTests_CustomType).GetProperty(nameof(ExpressionEqualityComparerTests_CustomType.WriteOnlyValue))!;
-        var resultWriteOnly = method.Invoke(null, new object[] { writeOnlyProp });
-        resultWriteOnly.Should().BeNull();
-
-        // Non-property, non-field member should return null
-        var dummyMethod = typeof(ExpressionEqualityComparerTests).GetMethod(nameof(DummyAdd))!;
-        var resultMethod = method.Invoke(null, new object[] { dummyMethod });
-        resultMethod.Should().BeNull();
+        var method = typeof(ExpressionEqualityComparer).GetMethod("GetStaticMemberValue", BindingFlags.NonPublic | BindingFlags.Static);
+        method.Should().BeNull("SPEC-AUD-0010 removed side-effecting static getter invocation from ExpressionEqualityComparer");
     }
 
     [Fact]

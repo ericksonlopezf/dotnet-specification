@@ -22,7 +22,7 @@ dotnet add package EricksonLopez.Specification.Abstractions
 # LINQ & IQueryable extensions
 dotnet add package EricksonLopez.Specification.Linq
 
-# Entity Framework Core 9+ Repository & Evaluator
+# Entity Framework Core 10 Repository & Evaluator
 dotnet add package EricksonLopez.Specification.EntityFrameworkCore
 
 # High-performance SQL AST Translator (PostgreSQL, SQL Server, SQLite, MySQL, MariaDB, Oracle)

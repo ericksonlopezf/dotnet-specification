@@ -206,14 +206,15 @@ public sealed class ExpressionInterpreterTests
     public void Evaluate_UnsupportedBinaryOperator_ThrowsNotSupportedException()
     {
         var p = Expression.Parameter(typeof(Customer), "c");
-        var unsuppBin = Expression.And(
-            Expression.Constant(true),
-            Expression.Constant(false));
-        var lambda = Expression.Lambda<Func<Customer, bool>>(unsuppBin, p);
+        var bitwiseAnd = Expression.And(Expression.Constant(true), Expression.Constant(false));
+        ExpressionInterpreter.Evaluate(Expression.Lambda<Func<Customer, bool>>(bitwiseAnd, p), new Customer()).Should().BeFalse();
 
-        var act = () => ExpressionInterpreter.Evaluate(lambda, new Customer());
+        var assign = Expression.Assign(p, p);
+        var unsuppLambda = Expression.Lambda<Func<Customer, bool>>(Expression.NotEqual(assign, Expression.Constant(null, typeof(Customer))), p);
+
+        var act = () => ExpressionInterpreter.Evaluate(unsuppLambda, new Customer());
         act.Should().Throw<NotSupportedException>()
-            .WithMessage("Binary operator 'And' is not supported by the interpreted evaluator.");
+            .WithMessage("Binary operator 'Assign' is not supported by the interpreted evaluator.");
     }
 
     [Fact]
@@ -283,20 +284,35 @@ public sealed class ExpressionInterpreterTests
         var gt = Expression.GreaterThan(Expression.Constant(new CustomNonComparableStruct()), Expression.Constant(new CustomNonComparableStruct()));
         var lambda = Expression.Lambda<Func<Customer, bool>>(gt, p);
 
-        var act = () => ExpressionInterpreter.Evaluate(lambda, new Customer());
+        // User-defined operator > is invoked with exact M1==M2 parity
+        ExpressionInterpreter.Evaluate(lambda, new Customer()).Should().BeFalse();
+
+        // Direct CompareValues on non-IComparable objects without custom operator throws NotSupportedException
+        var compareMethod = typeof(ExpressionInterpreter).GetMethod("CompareValues", BindingFlags.NonPublic | BindingFlags.Static)!;
+        Action act = () =>
+        {
+            try
+            {
+                compareMethod.Invoke(null, [new object(), new object()]);
+            }
+            catch (TargetInvocationException ex)
+            {
+                throw ex.InnerException!;
+            }
+        };
         act.Should().Throw<NotSupportedException>()
             .WithMessage("*Cannot compare values of type*");
     }
 
     [Fact]
-    public void Evaluate_NullComparisons_ThrowsNotSupportedException()
+    public void Evaluate_NullComparisons_ReturnsFalse()
     {
         var p = Expression.Parameter(typeof(Customer), "c");
         var gt = Expression.GreaterThan(Expression.Constant(null, typeof(int?)), Expression.Constant(1, typeof(int?)));
         var lambda = Expression.Lambda<Func<Customer, bool>>(gt, p);
 
-        var act = () => ExpressionInterpreter.Evaluate(lambda, new Customer());
-        act.Should().Throw<NotSupportedException>();
+        bool result = ExpressionInterpreter.Evaluate(lambda, new Customer());
+        result.Should().BeFalse();
     }
 
     [Fact]
@@ -442,7 +458,7 @@ public sealed class ExpressionInterpreterTests
     }
 
     [Fact]
-    public void Evaluate_Unary_UnsupportedOperator_ThrowsNotSupportedException()
+    public void Evaluate_Unary_NegateSupported_And_UnsupportedOperatorThrows()
     {
         var p = Expression.Parameter(typeof(Customer), "c");
         var prop = Expression.Property(p, nameof(Customer.Id));
@@ -450,9 +466,13 @@ public sealed class ExpressionInterpreterTests
         var eq = Expression.Equal(negate, Expression.Constant(-10));
         var lambda = Expression.Lambda<Func<Customer, bool>>(eq, p);
 
-        var act = () => ExpressionInterpreter.Evaluate(lambda, new Customer { Id = 10 });
+        ExpressionInterpreter.Evaluate(lambda, new Customer { Id = 10 }).Should().BeTrue();
+
+        var unsuppUnary = Expression.IsTrue(Expression.Constant(true));
+        var unsuppLambda = Expression.Lambda<Func<Customer, bool>>(unsuppUnary, p);
+        var act = () => ExpressionInterpreter.Evaluate(unsuppLambda, new Customer());
         act.Should().Throw<NotSupportedException>()
-            .WithMessage("Unary operator 'Negate' is not supported by the interpreted evaluator.");
+            .WithMessage("Unary operator 'IsTrue' is not supported by the interpreted evaluator.");
     }
 
     [Fact]
@@ -650,51 +670,15 @@ public sealed class ExpressionInterpreterTests
     }
 
     [Fact]
-    public void Evaluate_UnsupportedBinaryOperator_Modulo_ThrowsNotSupportedException()
+    public void Evaluate_ModuloAndLiftedModulo_EvaluatesWithClrParity()
     {
-        var param = Expression.Parameter(typeof(Customer), "c");
-        var bin = Expression.Modulo(Expression.Constant(10), Expression.Constant(3));
-        var method = typeof(ExpressionInterpreter).GetMethod("EvaluateBinary", BindingFlags.NonPublic | BindingFlags.Static)!;
-        var generic = method.MakeGenericMethod(typeof(Customer));
+        Expression<Func<Customer, bool>> modExpr = c => c.Id % 3 == 1;
+        ExpressionInterpreter.Evaluate(modExpr, new Customer { Id = 10 }).Should().BeTrue();
+        ExpressionInterpreter.Evaluate(modExpr, new Customer { Id = 9 }).Should().BeFalse();
 
-        var act = () =>
-        {
-            try
-            {
-                generic.Invoke(null, new object[] { bin, param, new Customer(), 0 });
-            }
-            catch (TargetInvocationException ex)
-            {
-                throw ex.InnerException!;
-            }
-        };
-
-        act.Should().Throw<NotSupportedException>()
-            .WithMessage("Binary operator 'Modulo' is not supported by the interpreted evaluator.");
-    }
-
-    [Fact]
-    public void Evaluate_UnsupportedBinaryOperator_WithNullOperand_ThrowsNotSupportedException()
-    {
-        var param = Expression.Parameter(typeof(int?), "x");
-        var bin = Expression.Modulo(param, Expression.Constant((int?)3, typeof(int?)));
-        var method = typeof(ExpressionInterpreter).GetMethod("EvaluateBinary", BindingFlags.NonPublic | BindingFlags.Static)!;
-        var generic = method.MakeGenericMethod(typeof(int?));
-
-        var act = () =>
-        {
-            try
-            {
-                generic.Invoke(null, new object?[] { bin, param, (int?)null, 0 });
-            }
-            catch (TargetInvocationException ex)
-            {
-                throw ex.InnerException!;
-            }
-        };
-
-        act.Should().Throw<NotSupportedException>()
-            .WithMessage("Binary operator 'Modulo' is not supported by the interpreted evaluator.");
+        Expression<Func<int?, bool>> liftedModExpr = x => (x % 3) == null;
+        ExpressionInterpreter.Evaluate(liftedModExpr, null).Should().BeTrue();
+        ExpressionInterpreter.Evaluate(liftedModExpr, 10).Should().BeFalse();
     }
 
     [Theory]

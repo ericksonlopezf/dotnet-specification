@@ -148,6 +148,57 @@ public sealed class MongoSpecificationEvaluatorIntegrationTests : IAsyncLifetime
         results[0].Id.Should().Be("3"); // Price 30
         results[1].Id.Should().Be("4"); // Price 40
     }
+
+    [SkippableFact]
+    public async Task MongoReadRepository_FullContractCursorAndMatchesFullText_ExecuteAgainstLiveMongoDb()
+    {
+        var collection = GetRequiredCollection();
+        Skip.If(collection is null, "MongoDB database is not available.");
+
+        IReadRepository<TestDocument> repository = new MongoReadRepository<TestDocument>(collection);
+
+        var byId = await repository.GetByIdAsync("2");
+        byId.Should().NotBeNull();
+        byId!.Name.Should().Be("Doc B");
+
+        // CountAsync strips pagination/ordering
+        var pagedActive = QuerySpec<TestDocument>.Empty
+            .Where(d => d.IsActive)
+            .OrderBy(d => d.Price)
+            .Page(1, 1);
+        (await repository.CountAsync(pagedActive)).Should().Be(3);
+        (await repository.AnyAsync(pagedActive)).Should().BeTrue();
+
+        // Projected ListAsync<TResult>
+        var projectedSpec = QuerySpec<TestDocument, string>.Empty
+            .Where(d => d.IsActive)
+            .OrderBy(d => d.Id)
+            .Select(d => d.Name);
+        var names = await repository.ListAsync(projectedSpec);
+        names.Should().ContainInOrder("Doc A", "Doc B", "Doc D");
+
+        // Cursor SeekAfter & SeekBefore
+        var afterSpec = QuerySpec<TestDocument>.Empty
+            .OrderBy(d => d.Price)
+            .SeekAfter(d => d.Price, 20m, 2);
+        var afterDocs = await repository.ListAsync(afterSpec);
+        afterDocs.Should().HaveCount(2);
+        afterDocs[0].Id.Should().Be("3");
+        afterDocs[1].Id.Should().Be("4");
+
+        var beforeSpec = QuerySpec<TestDocument>.Empty
+            .OrderBy(d => d.Price)
+            .SeekBefore(d => d.Price, 40m, 2);
+        var beforeDocs = await repository.ListAsync(beforeSpec);
+        beforeDocs.Should().HaveCount(2);
+        beforeDocs[0].Id.Should().Be("3");
+        beforeDocs[1].Id.Should().Be("2");
+
+        // MatchesFullText escaped case-insensitive regex
+        var ftSpec = QuerySpec<TestDocument>.Empty.Where(d => d.Name.MatchesFullText("doc b"));
+        var ftMatches = await repository.ListAsync(ftSpec);
+        ftMatches.Should().ContainSingle(d => d.Id == "2");
+    }
 }
 
 public sealed class TestDocument

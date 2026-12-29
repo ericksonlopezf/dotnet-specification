@@ -2,19 +2,9 @@
 name: NativeAOT Smoke Test
 
 # ─── Purpose ────────────────────────────────────────────────────────────────
-# This workflow validates that EricksonLopez.Specification packages are genuinely
-# NativeAOT-compatible, not just declared as such via IsAotCompatible=true.
-#
-# The smoke test:
-#   1. Restores and builds the solution in Release mode.
-#   2. Publishes the AotSmokeTest console app with PublishAot=true. If any
-#      referenced API uses reflection without proper trimming annotations,
-#      ILC will emit IL2026 / IL3050 warnings — which we treat as errors.
-#   3. Runs the published native binary and asserts a zero exit code.
-#
-# Triggered on:
-#   • Every push / PR to main and develop (blocking gate)
-#   • Manual dispatch for debugging
+# Validates that EricksonLopez.Specification packages are genuinely
+# NativeAOT-compatible (PublishAot=true, zero IL2xxx/IL3xxx suppressions).
+# Called automatically from ci.yml on push/PR and manually via workflow_dispatch.
 # ────────────────────────────────────────────────────────────────────────────
 
 on:
@@ -23,11 +13,10 @@ on:
       SNK_KEY:
         description: "Base64-encoded Strong Name key (.snk) for assembly signing"
         required: false
-  push:
-    branches: [ main, develop ]
-  pull_request:
-    branches: [ main, develop ]
   workflow_dispatch:
+
+permissions:
+  contents: read
 
 env:
   DOTNET_NOLOGO: true
@@ -47,8 +36,6 @@ jobs:
         uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           dotnet-version: |
-            8.0.x
-            9.0.x
             10.0.x
 
       - name: Restore Strong Name key
@@ -70,7 +57,6 @@ jobs:
       - name: Build (Release)
         run: dotnet build EricksonLopez.Specifications.slnx --no-restore --configuration Release
 
-      # ─── Publish with AOT ────────────────────────────────────────────────
       - name: Publish AotSmokeTest (NativeAOT)
         run: >
           dotnet publish
@@ -84,18 +70,25 @@ jobs:
         env:
           DOTNET_EnableAotCompilationWarningsAsErrors: true
 
-      # ─── Run the native binary ───────────────────────────────────────────
       - name: Run NativeAOT binary
         run: |
           chmod +x ./aot-output/EricksonLopez.Specification.AotSmokeTest
           ./aot-output/EricksonLopez.Specification.AotSmokeTest
-          echo "Exit code: $?"
 
-      # ─── Upload binary for debugging if needed ────────────────────────────
       - name: Upload AOT artifacts (on failure)
         if: failure()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: aot-output-${{ github.run_id }}
           path: ./aot-output/
           retention-days: 7
+
+      - name: Cleanup Strong Name key
+        if: always()
+        env:
+          SNK_KEY: ${{ secrets.SNK_KEY }}
+        run: |
+          if [ -n "$SNK_KEY" ]; then
+            shred -u -z EricksonLopez.snk 2>/dev/null || rm -f EricksonLopez.snk
+            git checkout -- EricksonLopez.snk
+          fi

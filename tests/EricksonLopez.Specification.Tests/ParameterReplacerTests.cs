@@ -36,7 +36,7 @@ public sealed class ParameterReplacerTests
     }
 
     [Fact]
-    public void Replace_ReplacesMatchingParameter()
+    public void Replace_TargetParameter_ReplacesMatchingParameter()
     {
         var source = Expression.Parameter(typeof(Customer), "c");
         var target = Expression.Parameter(typeof(Customer), "t");

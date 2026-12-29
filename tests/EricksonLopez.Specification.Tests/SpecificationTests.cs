@@ -12,9 +12,7 @@ namespace EricksonLopez.Specification.Tests;
 /// </summary>
 public sealed class SpecificationTests
 {
-    // ──────────────────────────────────────────────────────────────────────────
     // IsSatisfiedBy — in-memory evaluation
-    // ──────────────────────────────────────────────────────────────────────────
 
     [Fact]
     public void IsSatisfiedBy_ActiveCustomer_WhenIsActive_ReturnsTrue()
@@ -44,12 +42,10 @@ public sealed class SpecificationTests
         act.Should().Throw<ArgumentNullException>();
     }
 
-    // ──────────────────────────────────────────────────────────────────────────
     // ToExpression — expression tree correctness
-    // ──────────────────────────────────────────────────────────────────────────
 
     [Fact]
-    public void ToExpression_ReturnsSameInstanceOnRepeatedCalls()
+    public void ToExpression_RepeatedCalls_ReturnsSameInstance()
     {
         var spec = new ActiveCustomerSpecification();
 
@@ -60,7 +56,7 @@ public sealed class SpecificationTests
     }
 
     [Fact]
-    public void ToExpression_NotNull()
+    public void ToExpression_ValidSpec_ReturnsNotNull()
     {
         var spec = new ActiveCustomerSpecification();
         spec.ToExpression().Should().NotBeNull();
@@ -81,9 +77,7 @@ public sealed class SpecificationTests
         buildCount.Should().Be(1, "Lazy initialization must be thread-safe and call BuildExpression exactly once");
     }
 
-    // ──────────────────────────────────────────────────────────────────────────
     // And composition
-    // ──────────────────────────────────────────────────────────────────────────
 
     [Fact]
     public void And_ActiveAndNotDeleted_SatisfiedWhenBothTrue()
@@ -114,9 +108,7 @@ public sealed class SpecificationTests
             "composed expressions must not contain Expression.Invoke nodes");
     }
 
-    // ──────────────────────────────────────────────────────────────────────────
     // Or composition
-    // ──────────────────────────────────────────────────────────────────────────
 
     [Fact]
     public void Or_ActiveOrNotDeleted_SatisfiedWhenEitherTrue()
@@ -135,9 +127,7 @@ public sealed class SpecificationTests
         spec.IsSatisfiedBy(neitherTrue).Should().BeFalse();
     }
 
-    // ──────────────────────────────────────────────────────────────────────────
     // Not composition
-    // ──────────────────────────────────────────────────────────────────────────
 
     [Fact]
     public void Not_ActiveSpec_IsSatisfiedByInactiveCustomer()
@@ -148,9 +138,7 @@ public sealed class SpecificationTests
         spec.IsSatisfiedBy(new Customer { IsActive = false }).Should().BeTrue();
     }
 
-    // ──────────────────────────────────────────────────────────────────────────
     // Deep composition
-    // ──────────────────────────────────────────────────────────────────────────
 
     [Fact]
     public void DeepComposition_ThreeSpecifications_CorrectResult()
@@ -181,9 +169,7 @@ public sealed class SpecificationTests
         visitor.FoundInvocation.Should().BeFalse();
     }
 
-    // ──────────────────────────────────────────────────────────────────────────
     // Implicit conversion to QuerySpec
-    // ──────────────────────────────────────────────────────────────────────────
 
     [Fact]
     public void ImplicitConversion_ToQuerySpec_ContainsCriteria()
@@ -260,7 +246,7 @@ public sealed class SpecificationTests
     }
 
     [Fact]
-    public void ToCompiledPredicate_ReturnsWorkingDelegate()
+    public void ToCompiledPredicate_ValidSpec_ReturnsWorkingDelegate()
     {
         var spec = new ActiveCustomerSpecification();
         var compiled = spec.ToCompiledPredicate();
@@ -374,7 +360,7 @@ public sealed class SpecAllAnyTests
     }
 
     [Fact]
-    public void All_ThrowsOnNullArray()
+    public void All_NullArray_ThrowsArgumentNullException()
     {
         var act = () => Spec.All<Customer>(null!);
         act.Should().Throw<ArgumentNullException>();
@@ -409,15 +395,13 @@ public sealed class SpecAllAnyTests
     }
 
     [Fact]
-    public void Any_ThrowsOnNullArray()
+    public void Any_NullArray_ThrowsArgumentNullException()
     {
         var act = () => Spec.Any<Customer>(null!);
         act.Should().Throw<ArgumentNullException>();
     }
 
-    // ──────────────────────────────────────────────────────────────────────────
     // Operators (&, |, !, &&, ||) and named methods
-    // ──────────────────────────────────────────────────────────────────────────
 
     [Fact]
     public void OperatorAnd_NullLeft_ThrowsArgumentNullException()
@@ -447,7 +431,7 @@ public sealed class SpecAllAnyTests
     }
 
     [Fact]
-    public void BitwiseAnd_CombinesWithLogicalAnd()
+    public void BitwiseAnd_TwoSpecs_CombinesWithLogicalAnd()
     {
         var spec1 = new ActiveCustomerSpecification();
         var spec2 = new NotDeletedCustomerSpecification();
@@ -486,7 +470,7 @@ public sealed class SpecAllAnyTests
     }
 
     [Fact]
-    public void BitwiseOr_CombinesWithLogicalOr()
+    public void BitwiseOr_TwoSpecs_CombinesWithLogicalOr()
     {
         var spec1 = new ActiveCustomerSpecification();
         var spec2 = new NotDeletedCustomerSpecification();
@@ -512,7 +496,7 @@ public sealed class SpecAllAnyTests
     }
 
     [Fact]
-    public void LogicalNot_NegatesSpecification()
+    public void LogicalNot_SingleSpec_NegatesSpecification()
     {
         var spec = new ActiveCustomerSpecification();
         var negated = Specification<Customer>.LogicalNot(spec);

@@ -1,6 +1,6 @@
 // Copyright © Erickson Lopez. MIT License.
-using System;
 using System.Collections.Generic;
+using System.Collections.ObjectModel;
 
 namespace EricksonLopez.Specification.Sql;
 
@@ -18,19 +18,16 @@ public sealed record SqlQuery
 
     /// <summary>
     /// Gets the parameters as a dictionary suitable for use with Dapper, Npgsql, or other drivers.
-    /// Keys are parameter names (without the @ or $ prefix depending on dialect).
+    /// Keys are parameter names (without the @ or : prefix depending on dialect).
     /// </summary>
     public required IReadOnlyDictionary<string, object?> Parameters { get; init; }
 
     /// <summary>
-    /// Gets an empty SQL query.
+    /// Gets an immutable empty SQL query.
     /// </summary>
     public static readonly SqlQuery Empty = new()
     {
-        // Stryker disable once String : default empty
         Sql = string.Empty,
-        Parameters = new Dictionary<string, object?>()
+        Parameters = ReadOnlyDictionary<string, object?>.Empty
     };
 }
-
-

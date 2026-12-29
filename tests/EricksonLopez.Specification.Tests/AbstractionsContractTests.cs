@@ -60,11 +60,11 @@ public sealed class AbstractionsContractTests
     }
 
     [Fact]
-    public async Task IReadRepository_GetByIdAsync_DefaultImplementation_ReturnsNull()
+    public async Task IReadRepository_GetByIdAsync_DefaultImplementation_ThrowsNotSupportedException()
     {
         IReadRepository<Customer> repo = new DefaultReadRepo();
-        var result = await repo.GetByIdAsync(123);
-        result.Should().BeNull();
+        var act = async () => await repo.GetByIdAsync(123);
+        await act.Should().ThrowAsync<NotSupportedException>();
     }
 
     private sealed class DefaultReadRepo : IReadRepository<Customer>

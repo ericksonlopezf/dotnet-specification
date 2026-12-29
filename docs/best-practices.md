@@ -19,7 +19,7 @@ public sealed class ActiveCustomerSpec : Specification<Customer>
 }
 
 // ❌ Wrong — SPEC001 analyzer error
-public class ActiveCustomerSpec : Specification<Customer> { ... }
+public class ActiveCustomerSpec : Specification<Customer> { /* ... */ }
 ```
 
 ### ✅ Specifications must be immutable (SPEC002)
@@ -42,7 +42,7 @@ public sealed class PremiumTierSpec : Specification<Customer>
 public sealed class PremiumTierSpec : Specification<Customer>
 {
     public decimal Minimum { get; set; }  // mutable — captures wrong value in expression
-    ...
+    protected override Expression<Func<Customer, bool>> BuildExpression() => c => c.TotalPurchases >= Minimum;
 }
 ```
 
@@ -55,7 +55,7 @@ The body of `BuildExpression()` is the specification. Constructors should only c
 protected override Expression<Func<Customer, bool>> BuildExpression()
     => c => c.IsActive && c.TotalPurchases >= _minimum;
 
-// ❌ Wrong — logic in constructor, expression is a pass-through
+// ❌ Wrong — invalid constructor call; Specification<T> exposes only parameterless protected Specification()
 public ActivePremiumCustomer(Expression<Func<Customer, bool>> expr) : base(expr) { }
 ```
 
@@ -68,7 +68,7 @@ public ActivePremiumCustomer(Expression<Func<Customer, bool>> expr) : base(expr)
 var active = Spec.For<Customer>(c => c.IsActive);
 
 // ✅ For reusable business rules
-public sealed class ActiveCustomerSpec : Specification<Customer> { ... }
+public sealed class ActiveCustomerSpec : Specification<Customer> { /* ... */ }
 ```
 
 ---
@@ -85,18 +85,18 @@ var spec = new ActiveCustomerSpec()
     .And(Spec.For<Customer>(c => c.DeletedAt == null));
 ```
 
-### ✅ Use `ExpressionComposer.AndAll(span)` for bulk composition
+### ✅ Use `Spec.All(...)` or `ExpressionComposer.AndAll(span)` for bulk composition
 
 Avoids creating intermediate `CompositeSpecification<T>` objects for each pair.
 
 ```csharp
-ReadOnlySpan<Specification<Customer>> rules =
+Specification<Customer>[] rules =
 [
     new ActiveCustomerSpec(),
     new PremiumTierSpec(1_000m),
     new RegionSpec("US"),
 ];
-var combined = ExpressionComposer.AndAll(rules);
+var combined = Spec.All(rules);
 ```
 
 ### ❌ Never use `Expression.Invoke` in specifications (SPEC003)
@@ -116,7 +116,7 @@ var combined = ExpressionComposer.AndAll(rules);
 var query = QuerySpec<Customer>.Empty
     .Where(new ActiveCustomerSpec())
     .OrderByDescending(c => c.CreatedAt)
-    .Page(pageIndex: 1, pageSize: 20);
+    .Page(page: 1, pageSize: 20);
 ```
 
 ### ✅ Always set a pagination limit on unbounded queries (SPEC004)
@@ -157,9 +157,9 @@ public sealed class OrderByExternalServiceSpec : Specification<Customer>
 }
 ```
 
-### ❌ Never use `async`/`await` inside `BuildExpression()` (SPEC010)
+### ❌ Never use `async`/`await` inside `BuildExpression()` (SPEC009)
 
-Expression trees cannot contain `async`/`await`. SPEC010 reports this as an error at compile time.
+Expression trees cannot contain `async`/`await`. `SPEC009` reports this as an error at compile time.
 
 ---
 
@@ -217,8 +217,8 @@ The `[RequiresDynamicCode]` annotation will cause a linker error at publish time
 
 ```csharp
 // Translates C# PascalCase properties to snake_case columns
-var resolver = new SnakeCaseColumnNameResolver();
-var translator = new QuerySpecTranslator<Customer>(resolver);
+var resolver = SnakeCaseColumnNameResolver.Default;
+var translator = new QuerySpecTranslator<Customer>("customers", resolver);
 ```
 
 ### ✅ Use Dapper.AOT for NativeAOT-compatible database execution
@@ -238,8 +238,10 @@ The `samples/NativeAotDapper/` project demonstrates the complete NativeAOT patte
 | SPEC005 | Info | Ordering applied without pagination | N/A |
 | SPEC006 | Info | Domain specification used outside domain layer | N/A |
 | SPEC007 | Warning | Non-translatable method call in expression | N/A |
-| SPEC008 | Error | Specification captures `IServiceProvider` or `DbContext` | N/A |
+| SPEC008 | Warning | Specification constructor accepts infrastructure service | N/A |
 | SPEC009 | Error | Async lambda inside `BuildExpression` | N/A |
 | SPEC010 | Error | Calling `IsSatisfiedBy` inside `BuildExpression` | N/A |
 | SPEC011 | Warning | Inheritance from legacy `Ardalis.Specification` | `ArdalisMigrationCodeFixProvider` |
+| SPEC012 | Warning | `Specification<T>` evaluated directly as boolean condition | N/A |
+| SPEC013 | Warning | Unparenthesized mixed `&` and `\|` specification composition | N/A |
 

@@ -18,12 +18,21 @@ public sealed class ArdalisMigrationCodeFixProviderTests
     private const string ArdalisMock = """
         namespace Ardalis.Specification
         {
-            public abstract class Specification<T> { }
+            public interface ISpecificationBuilder<T>
+            {
+                ISpecificationBuilder<T> Where(System.Linq.Expressions.Expression<System.Func<T, bool>> criteria);
+                ISpecificationBuilder<T> Include<TProperty>(System.Linq.Expressions.Expression<System.Func<T, TProperty>> includeExpression);
+            }
+
+            public abstract class Specification<T>
+            {
+                protected ISpecificationBuilder<T> Query { get; } = null!;
+            }
         }
         """;
 
     [Fact]
-    public async Task CodeFix_MigratesNamespaceToEricksonLopez()
+    public async Task CodeFix_ArdalisUsing_MigratesNamespaceToEricksonLopez()
     {
         var testCode = """
             using Ardalis.Specification;
@@ -36,7 +45,7 @@ public sealed class ArdalisMigrationCodeFixProviderTests
         var fixedCode = """
             using EricksonLopez.Specification;
 
-            public class LegacySpec : Specification<string>
+            public sealed class LegacySpec : Specification<string>
             {
             }
             """;
@@ -88,7 +97,7 @@ public sealed class ArdalisMigrationCodeFixProviderTests
     }
 
     [Fact]
-    public async Task RegisterCodeFixesAsync_RegistersExpectedCodeAction()
+    public async Task RegisterCodeFixesAsync_ArdalisUsing_RegistersExpectedCodeAction()
     {
         var workspace = new AdhocWorkspace();
         var project = workspace.AddProject("TestProj", LanguageNames.CSharp);
@@ -109,8 +118,88 @@ public sealed class ArdalisMigrationCodeFixProviderTests
         await provider.RegisterCodeFixesAsync(context);
 
         actions.Should().ContainSingle();
-        actions[0].Title.Should().Be("Migrate using statement to EricksonLopez.Specification");
+        actions[0].Title.Should().Be("Migrate specification to EricksonLopez.Specification");
         actions[0].EquivalenceKey.Should().Be(nameof(ArdalisMigrationCodeFixProvider));
+    }
+
+    [Fact]
+    public async Task RegisterCodeFixesAsync_WhenQueryWherePresent_MigratesToBuildExpression()
+    {
+        var workspace = new AdhocWorkspace();
+        var project = workspace.AddProject("TestProj", LanguageNames.CSharp);
+        var source = """
+            using Ardalis.Specification;
+
+            public class ActiveCustomerSpec : Specification<string>
+            {
+                public ActiveCustomerSpec()
+                {
+                    Query.Where(c => c.Length > 3);
+                }
+            }
+            """;
+        var document = project.AddDocument("TestDoc.cs", source);
+        var syntaxTree = await document.GetSyntaxTreeAsync();
+        var root = await syntaxTree!.GetRootAsync();
+        var classDecl = root.DescendantNodes().OfType<Microsoft.CodeAnalysis.CSharp.Syntax.ClassDeclarationSyntax>().First();
+
+        var diagnostic = Diagnostic.Create(
+            SpecificationDiagnosticDescriptors.LegacyArdalisSpecificationDetected,
+            classDecl.Identifier.GetLocation(),
+            "ActiveCustomerSpec");
+
+        var actions = new List<Microsoft.CodeAnalysis.CodeActions.CodeAction>();
+        var context = new Microsoft.CodeAnalysis.CodeFixes.CodeFixContext(document, diagnostic, (a, d) => actions.Add(a), CancellationToken.None);
+
+        var provider = new ArdalisMigrationCodeFixProvider();
+        await provider.RegisterCodeFixesAsync(context);
+
+        actions.Should().ContainSingle();
+        var operations = await actions[0].GetOperationsAsync(CancellationToken.None);
+        var applyOp = operations.OfType<Microsoft.CodeAnalysis.CodeActions.ApplyChangesOperation>().Single();
+        var changedDoc = applyOp.ChangedSolution.GetDocument(document.Id)!;
+        var changedText = (await changedDoc.GetTextAsync()).ToString();
+
+        changedText.Should().Contain("using EricksonLopez.Specification;");
+        changedText.Should().Contain("public sealed class ActiveCustomerSpec : Specification<string>");
+        changedText.Should().Contain("BuildExpression() => c => c.Length > 3;");
+        changedText.Should().NotContain("Query.Where");
+    }
+
+    [Fact]
+    public async Task RegisterCodeFixesAsync_WhenQueryIncludePresent_SkipsUnsafeCodeFix()
+    {
+        var workspace = new AdhocWorkspace();
+        var project = workspace.AddProject("TestProj", LanguageNames.CSharp);
+        var source = """
+            using Ardalis.Specification;
+
+            public class SpecWithInclude : Specification<string>
+            {
+                public SpecWithInclude()
+                {
+                    Query.Where(c => c.Length > 3);
+                    Query.Include(c => c.Length);
+                }
+            }
+            """;
+        var document = project.AddDocument("TestDoc.cs", source);
+        var syntaxTree = await document.GetSyntaxTreeAsync();
+        var root = await syntaxTree!.GetRootAsync();
+        var classDecl = root.DescendantNodes().OfType<Microsoft.CodeAnalysis.CSharp.Syntax.ClassDeclarationSyntax>().First();
+
+        var diagnostic = Diagnostic.Create(
+            SpecificationDiagnosticDescriptors.LegacyArdalisSpecificationDetected,
+            classDecl.Identifier.GetLocation(),
+            "SpecWithInclude");
+
+        var actions = new List<Microsoft.CodeAnalysis.CodeActions.CodeAction>();
+        var context = new Microsoft.CodeAnalysis.CodeFixes.CodeFixContext(document, diagnostic, (a, d) => actions.Add(a), CancellationToken.None);
+
+        var provider = new ArdalisMigrationCodeFixProvider();
+        await provider.RegisterCodeFixesAsync(context);
+
+        actions.Should().BeEmpty();
     }
 
     [Fact]

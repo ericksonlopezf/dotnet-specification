@@ -230,7 +230,7 @@ Specifications are strictly synchronous. Asynchronous specifications (`IsSatisfi
 
 Published BenchmarkDotNet measurements on .NET 10:
 - **`ExpressionComposer.And`**: **93.51 ns** (448 B) — *2× faster than manual lambda tree construction*.
-- **`Specification.IsSatisfiedBy` (Interpreted)**: **44.64 ns** (96 B) — *AOT-safe sub-microsecond validation*.
+- **`Specification.IsSatisfiedBy` (Interpreted)**: **97.80 ns** (96 B) — *AOT-safe sub-microsecond validation*.
 - **`QuerySpecTranslator` (Simple)**: **108.63 ns** (1.11 KB).
 - **`QuerySpecTranslator` (Complex)**: **412.62 ns** (3.13 KB).
 - **`QuerySpec.Apply` (LINQ)**: **1.02×** ratio vs hand-written LINQ.

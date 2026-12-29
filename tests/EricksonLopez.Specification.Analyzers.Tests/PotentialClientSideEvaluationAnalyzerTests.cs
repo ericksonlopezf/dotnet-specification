@@ -11,7 +11,7 @@ namespace EricksonLopez.Specification.Analyzers.Tests;
 public sealed class PotentialClientSideEvaluationAnalyzerTests
 {
     [Fact]
-    public void Descriptor_HasCorrectIdAndSeverity()
+    public void Descriptor_Metadata_HasCorrectIdAndSeverity()
     {
         var descriptor = SpecificationDiagnosticDescriptors.PotentialClientSideEvaluation;
         descriptor.Id.Should().Be("SPEC007");
@@ -115,7 +115,7 @@ public sealed class PotentialClientSideEvaluationAnalyzerTests
     }
 
     [Fact]
-    public async Task Analyzer_CustomMethodMatchingKnownTranslatableName_NoDiagnostic()
+    public async Task Analyzer_CustomMethodMatchingKnownTranslatableName_ReportsDiagnostic()
     {
         var code = """
             using System.Linq.Expressions;
@@ -129,7 +129,48 @@ public sealed class PotentialClientSideEvaluationAnalyzerTests
             {
                 public override Expression<Func<string, bool>> BuildExpression()
                 {
-                    return x => CustomHelper.Contains(x);
+                    return x => {|#0:CustomHelper.Contains(x)|};
+                }
+            }
+            """;
+
+        var expected = new DiagnosticResult("SPEC007", DiagnosticSeverity.Warning)
+            .WithLocation(0)
+            .WithArguments("Contains");
+
+        await AnalyzerTestHelper.VerifyAnalyzerAsync<PotentialClientSideEvaluationAnalyzer>(code, expected);
+    }
+
+    [Fact]
+    public async Task Analyzer_CanonicalSpecificationExtensions_NoDiagnostic()
+    {
+        var code = """
+            using System.Linq.Expressions;
+
+            namespace EricksonLopez.Specification
+            {
+                public static class FullTextExtensions
+                {
+                    public static bool MatchesFullText(this string value, string searchTerm) => true;
+                }
+
+                public static class BetweenExtensions
+                {
+                    public static bool Between(this int value, int lower, int upper) => true;
+                }
+
+                public static class RangeExtensions
+                {
+                    public static bool InRange(this int value, int lower, int upper) => true;
+                    public static bool ContainedByRange(this int value, int lower, int upper) => true;
+                }
+            }
+
+            public sealed class CanonicalSpec : Specification<string>
+            {
+                public override Expression<Func<string, bool>> BuildExpression()
+                {
+                    return x => x.MatchesFullText("erp") && x.Length.Between(1, 10) && x.Length.InRange(1, 10) && x.Length.ContainedByRange(1, 10);
                 }
             }
             """;

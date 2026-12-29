@@ -24,7 +24,9 @@ public sealed class ColumnNameResolverTests
     [InlineData("CustomerId", "customer_id")]
     [InlineData("Id", "id")]
     [InlineData("A", "a")]
-    [InlineData("TotalPurchasesUSD", "total_purchases_u_s_d")]
+    [InlineData("TotalPurchasesUSD", "total_purchases_usd")]
+    [InlineData("CustomerID", "customer_id")]
+    [InlineData("HTTPSUrl", "https_url")]
     [InlineData("already_snake", "already_snake")]
     public void SnakeCase_Resolve_ConvertsCorrectly(string input, string expected)
     {

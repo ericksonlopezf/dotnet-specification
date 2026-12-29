@@ -11,4 +11,10 @@ namespace EricksonLopez.Specification.Sql;
 public sealed record BinaryPredicateNode(
     string ColumnName,
     SqlBinaryOperator Operator,
-    string ParameterName) : SqlPredicateNode;
+    string ParameterName) : SqlPredicateNode
+{
+    /// <summary>
+    /// Gets a value indicating whether LIKE wildcard characters (<c>%</c>, <c>_</c>, <c>\</c>) were escaped with backslash and require an <c>ESCAPE</c> clause.
+    /// </summary>
+    public bool EscapeWildcards { get; init; }
+}

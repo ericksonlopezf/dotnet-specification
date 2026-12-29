@@ -11,7 +11,7 @@ namespace EricksonLopez.Specification.Analyzers.Tests;
 public sealed class SpecificationDiagnosticDescriptorsTests
 {
     [Fact]
-    public void Spec001_HasCorrectProperties()
+    public void Spec001_Metadata_HasCorrectProperties()
     {
         var d = SpecificationDiagnosticDescriptors.SpecificationShouldBeSealedOrAbstract;
         d.Id.Should().Be("SPEC001");
@@ -21,11 +21,11 @@ public sealed class SpecificationDiagnosticDescriptorsTests
         d.Category.Should().Be("Specification");
         d.IsEnabledByDefault.Should().BeTrue();
         d.Description.ToString().Should().Be("Specification classes that are neither sealed nor abstract are an architectural smell. Seal concrete specifications to make them clearly final, or mark them abstract if they are intended as base classes.");
-        d.HelpLinkUri.Should().Be("https://github.com/ericksonlopezf/dotnet-specification/docs/analyzers/SPEC001");
+        d.HelpLinkUri.Should().Be("https://github.com/ericksonlopezf/dotnet-specification/blob/main/docs/analyzers/spec001.md");
     }
 
     [Fact]
-    public void Spec002_HasCorrectProperties()
+    public void Spec002_Metadata_HasCorrectProperties()
     {
         var d = SpecificationDiagnosticDescriptors.MutableStateInSpecification;
         d.Id.Should().Be("SPEC002");
@@ -35,11 +35,11 @@ public sealed class SpecificationDiagnosticDescriptorsTests
         d.Category.Should().Be("Specification");
         d.IsEnabledByDefault.Should().BeTrue();
         d.Description.ToString().Should().Be("Specifications that capture mutable state are not safely cacheable and can cause thread-safety issues if shared across requests. Consider making fields readonly or using immutable types.");
-        d.HelpLinkUri.Should().Be("https://github.com/ericksonlopezf/dotnet-specification/docs/analyzers/SPEC002");
+        d.HelpLinkUri.Should().Be("https://github.com/ericksonlopezf/dotnet-specification/blob/main/docs/analyzers/spec002.md");
     }
 
     [Fact]
-    public void Spec003_HasCorrectProperties()
+    public void Spec003_Metadata_HasCorrectProperties()
     {
         var d = SpecificationDiagnosticDescriptors.ExpressionInvokeDetected;
         d.Id.Should().Be("SPEC003");
@@ -49,11 +49,11 @@ public sealed class SpecificationDiagnosticDescriptorsTests
         d.Category.Should().Be("Specification");
         d.IsEnabledByDefault.Should().BeTrue();
         d.Description.ToString().Should().Be("Expression.Invoke creates InvocationExpression nodes that EF Core and most SQL translators cannot process. Use the ExpressionComposer helpers which use parameter rebinding instead.");
-        d.HelpLinkUri.Should().Be("https://github.com/ericksonlopezf/dotnet-specification/docs/analyzers/SPEC003");
+        d.HelpLinkUri.Should().Be("https://github.com/ericksonlopezf/dotnet-specification/blob/main/docs/analyzers/spec003.md");
     }
 
     [Fact]
-    public void Spec004_HasCorrectProperties()
+    public void Spec004_Metadata_HasCorrectProperties()
     {
         var d = SpecificationDiagnosticDescriptors.UnboundedQuery;
         d.Id.Should().Be("SPEC004");
@@ -63,11 +63,11 @@ public sealed class SpecificationDiagnosticDescriptorsTests
         d.Category.Should().Be("Specification");
         d.IsEnabledByDefault.Should().BeTrue();
         d.Description.ToString().Should().Be("Consider adding .Take(n) to limit result set size, or suppress this diagnostic if returning all results is intentional (e.g., export scenarios).");
-        d.HelpLinkUri.Should().Be("https://github.com/ericksonlopezf/dotnet-specification/docs/analyzers/SPEC004");
+        d.HelpLinkUri.Should().Be("https://github.com/ericksonlopezf/dotnet-specification/blob/main/docs/analyzers/spec004.md");
     }
 
     [Fact]
-    public void Spec005_HasCorrectProperties()
+    public void Spec005_Metadata_HasCorrectProperties()
     {
         var d = SpecificationDiagnosticDescriptors.OrderingWithoutPagination;
         d.Id.Should().Be("SPEC005");
@@ -77,11 +77,11 @@ public sealed class SpecificationDiagnosticDescriptorsTests
         d.Category.Should().Be("Specification");
         d.IsEnabledByDefault.Should().BeFalse();
         d.Description.ToString().Should().Be("When ordering large datasets, consider adding pagination to avoid expensive sort operations on the full dataset.");
-        d.HelpLinkUri.Should().Be("https://github.com/ericksonlopezf/dotnet-specification/docs/analyzers/SPEC005");
+        d.HelpLinkUri.Should().Be("https://github.com/ericksonlopezf/dotnet-specification/blob/main/docs/analyzers/spec005.md");
     }
 
     [Fact]
-    public void Spec006_HasCorrectProperties()
+    public void Spec006_Metadata_HasCorrectProperties()
     {
         var d = SpecificationDiagnosticDescriptors.DomainSpecificationOutsideDomain;
         d.Id.Should().Be("SPEC006");
@@ -91,11 +91,11 @@ public sealed class SpecificationDiagnosticDescriptorsTests
         d.Category.Should().Be("Specification");
         d.IsEnabledByDefault.Should().BeFalse();
         d.Description.ToString().Should().Be("Domain specifications should be defined in the Domain project to maintain Clean Architecture boundaries.");
-        d.HelpLinkUri.Should().Be("https://github.com/ericksonlopezf/dotnet-specification/docs/analyzers/SPEC006");
+        d.HelpLinkUri.Should().Be("https://github.com/ericksonlopezf/dotnet-specification/blob/main/docs/analyzers/spec006.md");
     }
 
     [Fact]
-    public void Spec007_HasCorrectProperties()
+    public void Spec007_Metadata_HasCorrectProperties()
     {
         var d = SpecificationDiagnosticDescriptors.PotentialClientSideEvaluation;
         d.Id.Should().Be("SPEC007");
@@ -105,11 +105,11 @@ public sealed class SpecificationDiagnosticDescriptorsTests
         d.Category.Should().Be("Specification");
         d.IsEnabledByDefault.Should().BeTrue();
         d.Description.ToString().Should().Be("Method calls inside LINQ expressions may trigger client-side evaluation if the provider does not support them, potentially loading the entire table into memory.");
-        d.HelpLinkUri.Should().Be("https://github.com/ericksonlopezf/dotnet-specification/docs/analyzers/SPEC007");
+        d.HelpLinkUri.Should().Be("https://github.com/ericksonlopezf/dotnet-specification/blob/main/docs/analyzers/spec007.md");
     }
 
     [Fact]
-    public void Spec008_HasCorrectProperties()
+    public void Spec008_Metadata_HasCorrectProperties()
     {
         var d = SpecificationDiagnosticDescriptors.InfrastructureServiceInSpecification;
         d.Id.Should().Be("SPEC008");
@@ -119,11 +119,11 @@ public sealed class SpecificationDiagnosticDescriptorsTests
         d.Category.Should().Be("Specification");
         d.IsEnabledByDefault.Should().BeTrue();
         d.Description.ToString().Should().Be("Injecting infrastructure services (repositories, DbContext, HTTP clients, etc.) into a domain specification violates the Dependency Inversion Principle and prevents in-memory evaluation without infrastructure. Pass only primitive values or domain objects required to define the predicate.");
-        d.HelpLinkUri.Should().Be("https://github.com/ericksonlopezf/dotnet-specification/docs/analyzers/SPEC008");
+        d.HelpLinkUri.Should().Be("https://github.com/ericksonlopezf/dotnet-specification/blob/main/docs/analyzers/spec008.md");
     }
 
     [Fact]
-    public void Spec009_HasCorrectProperties()
+    public void Spec009_Metadata_HasCorrectProperties()
     {
         var d = SpecificationDiagnosticDescriptors.AsyncLambdaInExpression;
         d.Id.Should().Be("SPEC009");
@@ -133,11 +133,11 @@ public sealed class SpecificationDiagnosticDescriptorsTests
         d.Category.Should().Be("Specification");
         d.IsEnabledByDefault.Should().BeTrue();
         d.Description.ToString().Should().Be("Expression trees (Expression<Func<T, bool>>) cannot contain async/await operations. Remove async lambdas from BuildExpression(). If async data is needed, resolve it before constructing the specification.");
-        d.HelpLinkUri.Should().Be("https://github.com/ericksonlopezf/dotnet-specification/docs/analyzers/SPEC009");
+        d.HelpLinkUri.Should().Be("https://github.com/ericksonlopezf/dotnet-specification/blob/main/docs/analyzers/spec009.md");
     }
 
     [Fact]
-    public void Spec010_HasCorrectProperties()
+    public void Spec010_Metadata_HasCorrectProperties()
     {
         var d = SpecificationDiagnosticDescriptors.IsSatisfiedByInsideBuildExpression;
         d.Id.Should().Be("SPEC010");
@@ -147,11 +147,11 @@ public sealed class SpecificationDiagnosticDescriptorsTests
         d.Category.Should().Be("Specification");
         d.IsEnabledByDefault.Should().BeTrue();
         d.Description.ToString().Should().Be("Calling IsSatisfiedBy() inside BuildExpression() creates a closure over the evaluator, not an expression tree. Use And() / Or() composition methods instead to combine specification logic at the expression tree level.");
-        d.HelpLinkUri.Should().Be("https://github.com/ericksonlopezf/dotnet-specification/docs/analyzers/SPEC010");
+        d.HelpLinkUri.Should().Be("https://github.com/ericksonlopezf/dotnet-specification/blob/main/docs/analyzers/spec010.md");
     }
 
     [Fact]
-    public void Spec011_HasCorrectProperties()
+    public void Spec011_Metadata_HasCorrectProperties()
     {
         var d = SpecificationDiagnosticDescriptors.LegacyArdalisSpecificationDetected;
         d.Id.Should().Be("SPEC011");
@@ -161,7 +161,31 @@ public sealed class SpecificationDiagnosticDescriptorsTests
         d.Category.Should().Be("Specification");
         d.IsEnabledByDefault.Should().BeTrue();
         d.Description.ToString().Should().Be("Ardalis.Specification mixes domain specifications with infrastructure concerns like Include and mutable query state. Migrating to EricksonLopez.Specification provides pure domain expressions and immutable QuerySpec descriptors.");
-        d.HelpLinkUri.Should().Be("https://github.com/ericksonlopezf/dotnet-specification/docs/analyzers/SPEC011");
+        d.HelpLinkUri.Should().Be("https://github.com/ericksonlopezf/dotnet-specification/blob/main/docs/analyzers/spec011.md");
+    }
+
+    [Fact]
+    public void Spec012_Metadata_HasCorrectProperties()
+    {
+        var d = SpecificationDiagnosticDescriptors.SpecificationInBooleanContext;
+        d.Id.Should().Be("SPEC012");
+        d.DefaultSeverity.Should().Be(DiagnosticSeverity.Warning);
+        d.Title.ToString().Should().Be("Specification evaluated directly as boolean condition without candidate entity");
+        d.Category.Should().Be("Specification");
+        d.IsEnabledByDefault.Should().BeTrue();
+        d.HelpLinkUri.Should().Be("https://github.com/ericksonlopezf/dotnet-specification/blob/main/docs/analyzers/spec012.md");
+    }
+
+    [Fact]
+    public void Spec013_Metadata_HasCorrectProperties()
+    {
+        var d = SpecificationDiagnosticDescriptors.UnparenthesizedBitwiseSpecificationComposition;
+        d.Id.Should().Be("SPEC013");
+        d.DefaultSeverity.Should().Be(DiagnosticSeverity.Warning);
+        d.Title.ToString().Should().Be("Unparenthesized mixed '&' and '|' specification composition");
+        d.Category.Should().Be("Specification");
+        d.IsEnabledByDefault.Should().BeTrue();
+        d.HelpLinkUri.Should().Be("https://github.com/ericksonlopezf/dotnet-specification/blob/main/docs/analyzers/spec013.md");
     }
 }
 

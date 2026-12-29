@@ -1,4 +1,20 @@
+<!-- Copyright © Erickson Lopez. MIT License. -->
 <Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <RootNamespace>EricksonLopez.Specification.Showcase</RootNamespace>
+    <AssemblyName>EricksonLopez.Specification.Showcase</AssemblyName>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <IsPackable>false</IsPackable>
+    <IsAotCompatible>false</IsAotCompatible>
+    <EnableTrimAnalyzer>false</EnableTrimAnalyzer>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <AnalysisLevel>10.0-recommended</AnalysisLevel>
+    <NoWarn>$(NoWarn);CA1707;IDE1006;CA1848;CA2007;CA1861;CA1859;CA1852;CA1031;CA1303;CA1812;CA1873</NoWarn>
+  </PropertyGroup>
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\EricksonLopez.Specification.Abstractions\EricksonLopez.Specification.Abstractions.csproj" />
@@ -16,26 +32,21 @@
     <ProjectReference Include="..\..\src\EricksonLopez.Specification.MongoDB\EricksonLopez.Specification.MongoDB.csproj" />
     <ProjectReference Include="..\..\src\EricksonLopez.Specification.DapperExtensions\EricksonLopez.Specification.DapperExtensions.csproj" />
     <ProjectReference Include="..\..\src\EricksonLopez.Specification.Result\EricksonLopez.Specification.Result.csproj" />
+    <ProjectReference Include="..\..\src\EricksonLopez.Specification.Analyzers\EricksonLopez.Specification.Analyzers.csproj"
+                      OutputItemType="Analyzer"
+                      ReferenceOutputAssembly="false" />
+    <ProjectReference Include="..\..\src\EricksonLopez.Specification.Generators\EricksonLopez.Specification.Generators.csproj"
+                      OutputItemType="Analyzer"
+                      ReferenceOutputAssembly="false" />
   </ItemGroup>
 
   <ItemGroup>
     <PackageReference Include="Microsoft.Extensions.Hosting" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.InMemory" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" />
+    <PackageReference Include="SQLitePCLRaw.bundle_e_sqlite3" />
     <PackageReference Include="MongoDB.Driver" />
     <PackageReference Include="Dapper" />
   </ItemGroup>
 
-  <PropertyGroup>
-    <OutputType>Exe</OutputType>
-    <TargetFramework>net10.0</TargetFramework>
-    <Nullable>enable</Nullable>
-    <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
-    <EnableTrimAnalyzer>false</EnableTrimAnalyzer>
-    <IsAotCompatible>false</IsAotCompatible>
-    <NoWarn>$(NoWarn);CA1848;CA2007;CA1303;IL2026;IL3050;CA1873;CA1852;CA1062</NoWarn>
-    <AnalysisLevel>none</AnalysisLevel>
-  </PropertyGroup>
-
 </Project>
-

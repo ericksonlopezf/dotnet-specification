@@ -78,5 +78,5 @@ partial class CustomerOrdering
 - **100% NativeAOT Safety**: Zero reflection calls during SQL translation or property lookup.
 - **Zero Runtime Overhead**: Compile-time constant expressions and pattern matching switches.
 - **Full IDE Autocomplete**: Strongly-typed ordering expressions provide compile-time safety against renamed properties.
-- **Zero Roslyn Diagnostic Warnings**: Generator uses incremental pipeline architecture with proper diagnostic reporting (`SPEC004` when class is not marked `partial`).
+- **Zero Roslyn Diagnostic Warnings**: Generator uses incremental pipeline architecture with proper diagnostic reporting (`SPEC100` when class or enclosing type is not marked `partial`, and emits `[Embedded]` `internal` attributes in `v3.0.0`).
 

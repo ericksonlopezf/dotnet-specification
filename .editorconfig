@@ -1,3 +1,4 @@
+# Copyright © Erickson Lopez. MIT License.
 # EditorConfig for EricksonLopez.Specification
 # Documentation: https://editorconfig.org / https://learn.microsoft.com/dotnet/fundamentals/code-analysis/configuration-files
 
@@ -44,28 +45,58 @@ dotnet_diagnostic.CS1573.severity = warning
 # Testing Rules
 dotnet_diagnostic.xUnit1051.severity = warning
 
-# Compiler Jump / Label Errors (Zero Tolerance)
-dotnet_diagnostic.CS0159.severity = error
-dotnet_diagnostic.CS159.severity = error
+[src/**.cs]
+dotnet_diagnostic.IDE1006.severity = warning
+dotnet_diagnostic.CA1707.severity = warning
+dotnet_diagnostic.CA1852.severity = warning
+dotnet_diagnostic.CA1305.severity = warning
+dotnet_diagnostic.CS0618.severity = error
+dotnet_diagnostic.CS0619.severity = error
+dotnet_diagnostic.CS1591.severity = warning
+dotnet_diagnostic.CS1573.severity = warning
 
 # ─────────────────────────────────────────────────────────────────────────────
-# Test & Benchmark Projects: Living Executable Specifications
-# As established in ADR-026, test methods follow the Osherove naming pattern:
+# Test, Benchmark & Sample Projects: Living Executable Specifications
+# As established in ADR-038, test methods follow the Osherove naming pattern:
 # [Method/UnitOfWork]_[Scenario/StateUnderTest]_[ExpectedBehavior]
-# CA1707 and IDE1006 are locally adjusted for test clarity in CI/CD reports.
+# CA1707, IDE1006, CA1852, and CA1305 are scoped off for test/sample clarity.
 # ─────────────────────────────────────────────────────────────────────────────
-[{tests,benchmarks}/**/*.cs]
+[tests/**.cs]
 dotnet_diagnostic.IDE1006.severity = none
 dotnet_diagnostic.CA1707.severity = none
+dotnet_diagnostic.CA1852.severity = none
+dotnet_diagnostic.CA1305.severity = none
 dotnet_diagnostic.CA1515.severity = none
+dotnet_diagnostic.CS1591.severity = none
+dotnet_diagnostic.CS0618.severity = error
+dotnet_diagnostic.CS0619.severity = error
+
+[benchmarks/**.cs]
+dotnet_diagnostic.IDE1006.severity = none
+dotnet_diagnostic.CA1707.severity = none
+dotnet_diagnostic.CA1852.severity = none
+dotnet_diagnostic.CA1305.severity = none
+dotnet_diagnostic.CA1515.severity = none
+dotnet_diagnostic.CS1591.severity = none
+dotnet_diagnostic.CS0618.severity = error
+dotnet_diagnostic.CS0619.severity = error
+
+[samples/**.cs]
+dotnet_diagnostic.IDE1006.severity = none
+dotnet_diagnostic.CA1707.severity = none
+dotnet_diagnostic.CA1852.severity = none
+dotnet_diagnostic.CA1305.severity = none
+dotnet_diagnostic.CA1515.severity = none
+dotnet_diagnostic.CS1591.severity = none
 dotnet_diagnostic.CS0618.severity = error
 dotnet_diagnostic.CS0619.severity = error
 
 [{**/*Tests.cs,**/*IntegrationTests.cs,**/*Benchmarks.cs}]
 dotnet_diagnostic.IDE1006.severity = none
 dotnet_diagnostic.CA1707.severity = none
+dotnet_diagnostic.CA1852.severity = none
+dotnet_diagnostic.CA1305.severity = none
 dotnet_diagnostic.CA1515.severity = none
+dotnet_diagnostic.CS1591.severity = none
 dotnet_diagnostic.CS0618.severity = error
 dotnet_diagnostic.CS0619.severity = error
-
-

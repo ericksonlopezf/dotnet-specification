@@ -31,25 +31,25 @@ public sealed class PostgreSqlDialectTests
         new("Products", VerbatimColumnNameResolver.Default);
 
     [Fact]
-    public void DialectName_IsPostgreSql()
+    public void DialectName_DefaultInstance_IsPostgreSql()
     {
         _dialect.DialectName.Should().Be("PostgreSQL");
     }
 
     [Fact]
-    public void ParameterPrefix_IsAtSign()
+    public void ParameterPrefix_DefaultInstance_IsAtSign()
     {
         _dialect.ParameterPrefix.Should().Be("@");
     }
 
     [Fact]
-    public void QuoteIdentifier_WrapsInDoubleQuotes()
+    public void QuoteIdentifier_StandardIdentifier_WrapsInDoubleQuotes()
     {
         _dialect.QuoteIdentifier("Name").Should().Be("\"Name\"");
     }
 
     [Fact]
-    public void QuoteIdentifier_EscapesInternalDoubleQuotes()
+    public void QuoteIdentifier_EmbeddedDoubleQuotes_EscapesInternalDoubleQuotes()
     {
         _dialect.QuoteIdentifier("weird\"column").Should().Be("\"weird\"\"column\"");
     }
@@ -428,20 +428,21 @@ public sealed class PostgreSqlDialectTests
         };
 
         var query = _dialect.Render(model);
-        query.Sql.Should().Be("SELECT * FROM \"events\" WHERE \"age\" <@ int4range(@p1, @p2, '[]')");
+        query.Sql.Should().Be("SELECT * FROM \"events\" WHERE (\"age\" >= @p1 AND \"age\" <= @p2)");
     }
 
     [Fact]
-    public void Render_RawPredicateNode_RendersDirectSql()
+    public void RawPredicateNode_IsDeleted_AndColumnComparisonRendersQuotedIdentifiers()
     {
+        typeof(SqlPredicateNode).Assembly.GetType("EricksonLopez.Specification.Sql.RawPredicateNode").Should().BeNull();
         var model = new QueryModel
         {
             TableName = "products",
-            Filters = [new RawPredicateNode("EXISTS (SELECT 1 FROM Other)")]
+            Filters = [new ColumnComparisonPredicateNode("price", SqlBinaryOperator.GreaterThan, "cost")]
         };
 
         var query = _dialect.Render(model);
-        query.Sql.Should().Be("SELECT * FROM \"products\" WHERE EXISTS (SELECT 1 FROM Other)");
+        query.Sql.Should().Be("SELECT * FROM \"products\" WHERE \"price\" > \"cost\"");
     }
 
     [Fact]
@@ -500,6 +501,107 @@ public sealed class PostgreSqlDialectTests
         var act = () => _dialect.Render(model);
         act.Should().Throw<NotSupportedException>()
             .WithMessage("*Operator '999' is not supported by PostgreSQL dialect.*");
+    }
+
+    [Fact]
+    public void QuoteIdentifier_WithNullByte_ThrowsArgumentException()
+    {
+        var act = () => _dialect.QuoteIdentifier("bad\0column");
+        act.Should().Throw<ArgumentException>();
+    }
+
+    [Fact]
+    public void Render_NormalizeParameterValue_MaterializesTypedAndUntypedEnumerablesWhilePreservingScalarsAndArrays()
+    {
+        byte[] rawBytes = [1, 2, 3];
+        int[] rawArray = [9, 10];
+        var model = new QueryModel
+        {
+            TableName = "T",
+            Parameters =
+            [
+                new SqlParameter("pNull", null),
+                new SqlParameter("pStr", "abc"),
+                new SqlParameter("pBytes", rawBytes),
+                new SqlParameter("pArr", rawArray),
+                new SqlParameter("pScalar", 42),
+                new SqlParameter("pInts", new System.Collections.Generic.HashSet<int>([1, 2])),
+                new SqlParameter("pLongs", new System.Collections.Generic.HashSet<long>([10L])),
+                new SqlParameter("pShorts", new System.Collections.Generic.HashSet<short>([(short)3])),
+                new SqlParameter("pGuids", new System.Collections.Generic.HashSet<Guid>([Guid.Empty])),
+                new SqlParameter("pStrings", new System.Collections.Generic.HashSet<string>(["x"])),
+                new SqlParameter("pDecimals", new System.Collections.Generic.HashSet<decimal>([1.5m])),
+                new SqlParameter("pDoubles", new System.Collections.Generic.HashSet<double>([2.5])),
+                new SqlParameter("pFloats", new System.Collections.Generic.HashSet<float>([3.5f])),
+                new SqlParameter("pBools", new System.Collections.Generic.HashSet<bool>([true])),
+                new SqlParameter("pDates", new System.Collections.Generic.HashSet<DateTime>([DateTime.UnixEpoch])),
+                new SqlParameter("pOffsets", new System.Collections.Generic.HashSet<DateTimeOffset>([DateTimeOffset.UnixEpoch])),
+                new SqlParameter("pDateOnlies", new System.Collections.Generic.HashSet<DateOnly>([new DateOnly(2026, 1, 1)])),
+                new SqlParameter("pTimeOnlies", new System.Collections.Generic.HashSet<TimeOnly>([new TimeOnly(12, 0)])),
+                new SqlParameter("pUntyped", new UntypedSequence("u1", "u2"))
+            ]
+        };
+
+        var rendered = _dialect.Render(model);
+
+        rendered.Parameters["pNull"].Should().BeNull();
+        rendered.Parameters["pStr"].Should().Be("abc");
+        rendered.Parameters["pBytes"].Should().BeSameAs(rawBytes);
+        rendered.Parameters["pArr"].Should().BeSameAs(rawArray);
+        rendered.Parameters["pScalar"].Should().Be(42);
+        rendered.Parameters["pInts"].Should().BeOfType<int[]>().Which.Should().Equal(1, 2);
+        rendered.Parameters["pLongs"].Should().BeOfType<long[]>().Which.Should().Equal(10L);
+        rendered.Parameters["pShorts"].Should().BeOfType<short[]>().Which.Should().Equal((short)3);
+        rendered.Parameters["pGuids"].Should().BeOfType<Guid[]>().Which.Should().Equal(Guid.Empty);
+        rendered.Parameters["pStrings"].Should().BeOfType<string[]>().Which.Should().Equal("x");
+        rendered.Parameters["pDecimals"].Should().BeOfType<decimal[]>().Which.Should().Equal(1.5m);
+        rendered.Parameters["pDoubles"].Should().BeOfType<double[]>().Which.Should().Equal(2.5);
+        rendered.Parameters["pFloats"].Should().BeOfType<float[]>().Which.Should().Equal(3.5f);
+        rendered.Parameters["pBools"].Should().BeOfType<bool[]>().Which.Should().Equal(true);
+        rendered.Parameters["pDates"].Should().BeOfType<DateTime[]>().Which.Should().Equal(DateTime.UnixEpoch);
+        rendered.Parameters["pOffsets"].Should().BeOfType<DateTimeOffset[]>().Which.Should().Equal(DateTimeOffset.UnixEpoch);
+        rendered.Parameters["pDateOnlies"].Should().BeOfType<DateOnly[]>().Which.Should().Equal(new DateOnly(2026, 1, 1));
+        rendered.Parameters["pTimeOnlies"].Should().BeOfType<TimeOnly[]>().Which.Should().Equal(new TimeOnly(12, 0));
+        rendered.Parameters["pUntyped"].Should().BeOfType<object?[]>().Which.Should().Equal("u1", "u2");
+    }
+
+    [Fact]
+    public void ProtectedOverrides_NullAndNulAndLanguageGuards_EnforceContracts()
+    {
+        const System.Reflection.BindingFlags flags = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+        var buildIn = typeof(PostgreSqlDialect).GetMethod("BuildInExpansions", flags)!;
+        var renderIn = typeof(PostgreSqlDialect).GetMethod("RenderInPredicate", flags)!;
+        var renderFt = typeof(PostgreSqlDialect).GetMethod("RenderFullTextPredicate", flags)!;
+
+        var sb = new System.Text.StringBuilder();
+        var model = new QueryModel { TableName = "T" };
+        var parameters = new System.Collections.Generic.Dictionary<string, object?>();
+        var expansions = new System.Collections.Generic.Dictionary<string, System.Collections.Generic.IReadOnlyList<string>>();
+        var validIn = new InPredicateNode("col", "p1");
+        var validFt = new FullTextPredicateNode("col", "p1", "english");
+
+        ((Action)(() => buildIn.Invoke(_dialect, [null, parameters]))).Should().Throw<System.Reflection.TargetInvocationException>().WithInnerException<ArgumentNullException>();
+        ((Action)(() => buildIn.Invoke(_dialect, [model, null]))).Should().Throw<System.Reflection.TargetInvocationException>().WithInnerException<ArgumentNullException>();
+
+        ((Action)(() => renderIn.Invoke(_dialect, [null, validIn, expansions]))).Should().Throw<System.Reflection.TargetInvocationException>().WithInnerException<ArgumentNullException>();
+        ((Action)(() => renderIn.Invoke(_dialect, [sb, null, expansions]))).Should().Throw<System.Reflection.TargetInvocationException>().WithInnerException<ArgumentNullException>();
+        ((Action)(() => renderIn.Invoke(_dialect, [sb, validIn, null]))).Should().Throw<System.Reflection.TargetInvocationException>().WithInnerException<ArgumentNullException>();
+        ((Action)(() => renderIn.Invoke(_dialect, [sb, new InPredicateNode("bad\0col", "p1"), expansions]))).Should().Throw<System.Reflection.TargetInvocationException>().WithInnerException<ArgumentException>();
+
+        ((Action)(() => renderFt.Invoke(_dialect, [null, validFt]))).Should().Throw<System.Reflection.TargetInvocationException>().WithInnerException<ArgumentNullException>();
+        ((Action)(() => renderFt.Invoke(_dialect, [sb, null]))).Should().Throw<System.Reflection.TargetInvocationException>().WithInnerException<ArgumentNullException>();
+        ((Action)(() => renderFt.Invoke(_dialect, [sb, new FullTextPredicateNode("bad\0col", "p1", "english")]))).Should().Throw<System.Reflection.TargetInvocationException>().WithInnerException<ArgumentException>();
+
+        var corruptedFt = new FullTextPredicateNode("col", "p1", "english");
+        typeof(FullTextPredicateNode)
+            .GetField("_language", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
+            .SetValue(corruptedFt, "english'; DROP TABLE users;--");
+        ((Action)(() => renderFt.Invoke(_dialect, [sb, corruptedFt]))).Should().Throw<System.Reflection.TargetInvocationException>().WithInnerException<ArgumentException>();
+    }
+
+    private sealed class UntypedSequence(params object?[] items) : System.Collections.IEnumerable
+    {
+        public System.Collections.IEnumerator GetEnumerator() => items.GetEnumerator();
     }
 
     private sealed record CustomUnknownSqlPredicateNode : SqlPredicateNode;

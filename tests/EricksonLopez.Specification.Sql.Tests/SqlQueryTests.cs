@@ -10,7 +10,7 @@ namespace EricksonLopez.Specification.Sql.Tests;
 public sealed class SqlQueryTests
 {
     [Fact]
-    public void Empty_ReturnsExpectedValues()
+    public void Empty_DefaultInstance_ReturnsExpectedValues()
     {
         var empty = SqlQuery.Empty;
 
@@ -19,7 +19,7 @@ public sealed class SqlQueryTests
     }
 
     [Fact]
-    public void Constructor_SetsPropertiesCorrectly()
+    public void Constructor_ValidArguments_SetsPropertiesCorrectly()
     {
         var paramsDict = new Dictionary<string, object?> { ["p1"] = 42, ["p2"] = "active" };
         var query = new SqlQuery

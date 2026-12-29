@@ -1,39 +1,25 @@
 {
   "$schema": "https://raw.githubusercontent.com/dotnet/BenchmarkDotNet/master/docs/guide/reports.md",
   "SchemaVersion": "1.0",
-  "GeneratedAt": "2026-09-08T00:00:00Z",
-  "Description": "Canonical zero-allocation and latency performance baseline for dotnet-specification",
-  "ZeroAllocPattern": "^(Bind|Map|Tap|ValidateAll|Success|Failure|ZeroAlloc|Span|Stackalloc|TryFormat|.*_TState.*)",
+  "GeneratedAt": "2026-12-18T06:35:00Z",
+  "Description": "Canonical latency and memory allocation baseline for EricksonLopez.Specification v3.0.0",
+  "ZeroAllocPattern": "^(ManualDelegate|OurCompiled|OurIsSatisfiedBy)$",
   "Benchmarks": {
-    "ManualDelegate": {
-      "MeanNs": 150.0,
-      "AllocatedBytes": 32,
-      "ZeroAlloc": false
-    },
-    "OurInterpreted": {
-      "MeanNs": 150.0,
-      "AllocatedBytes": 32,
-      "ZeroAlloc": false
-    },
-    "SimpleSpecToSql": {
-      "MeanNs": 150.0,
-      "AllocatedBytes": 32,
-      "ZeroAlloc": false
-    },
-    "ComplexSpecToSql": {
-      "MeanNs": 150.0,
-      "AllocatedBytes": 32,
-      "ZeroAlloc": false
-    },
-    "ManualLinq": {
-      "MeanNs": 150.0,
-      "AllocatedBytes": 32,
-      "ZeroAlloc": false
-    },
-    "OurQuerySpec": {
-      "MeanNs": 150.0,
-      "AllocatedBytes": 32,
-      "ZeroAlloc": false
-    }
+    "ManualLambda": { "MeanNs": 300.0, "AllocatedBytes": 800, "ZeroAlloc": false },
+    "OurSpecification": { "MeanNs": 950.0, "AllocatedBytes": 2704, "ZeroAlloc": false },
+    "OurFactory": { "MeanNs": 920.0, "AllocatedBytes": 2640, "ZeroAlloc": false },
+    "ManualCombination": { "MeanNs": 220.0, "AllocatedBytes": 560, "ZeroAlloc": false },
+    "OurComposer": { "MeanNs": 210.0, "AllocatedBytes": 896, "ZeroAlloc": false },
+    "FiveWayAnd": { "MeanNs": 1400.0, "AllocatedBytes": 4768, "ZeroAlloc": false },
+    "ManualDelegate": { "MeanNs": 1.5, "AllocatedBytes": 0, "ZeroAlloc": true },
+    "OurIsSatisfiedBy": { "MeanNs": 3.0, "AllocatedBytes": 0, "ZeroAlloc": true },
+    "OurCompiled": { "MeanNs": 3.0, "AllocatedBytes": 0, "ZeroAlloc": true },
+    "SimpleSpecToSql": { "MeanNs": 450.0, "AllocatedBytes": 1704, "ZeroAlloc": false },
+    "ComplexSpecToSql": { "MeanNs": 1800.0, "AllocatedBytes": 3768, "ZeroAlloc": false },
+    "ManualLinq": { "MeanNs": 780000.0, "AllocatedBytes": 69438, "ZeroAlloc": false },
+    "OurQuerySpec": { "MeanNs": 650000.0, "AllocatedBytes": 74730, "ZeroAlloc": false },
+    "ChainedAnd": { "MeanNs": 1800.0, "AllocatedBytes": 5576, "ZeroAlloc": false },
+    "AndAllSpan": { "MeanNs": 1300.0, "AllocatedBytes": 2080, "ZeroAlloc": false },
+    "ChainedSpecAnd": { "MeanNs": 3000.0, "AllocatedBytes": 7968, "ZeroAlloc": false }
   }
 }

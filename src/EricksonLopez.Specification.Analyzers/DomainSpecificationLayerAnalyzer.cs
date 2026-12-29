@@ -1,4 +1,5 @@
 // Copyright © Erickson Lopez. MIT License.
+using System;
 using System.Collections.Immutable;
 using System.Linq;
 using Microsoft.CodeAnalysis;
@@ -8,43 +9,36 @@ using Microsoft.CodeAnalysis.Diagnostics;
 namespace EricksonLopez.Specification.Analyzers;
 
 /// <summary>
-/// Detects domain <c>Specification&lt;T&gt;</c> subclasses declared in Infrastructure namespaces (SPEC006).
+/// Detects domain <c>Specification&lt;T&gt;</c> subclasses declared in Infrastructure namespaces (SPEC006)
+/// using exact dot-delimited namespace segment matching.
 /// </summary>
-/// <remarks>
-/// Domain specifications should live in the Domain layer. This analyzer flags any class
-/// inheriting from <c>Specification&lt;T&gt;</c> whose containing namespace contains tokens
-/// typically associated with the Infrastructure layer (e.g., <c>Infrastructure</c>,
-/// <c>Persistence</c>, <c>Data</c>, <c>Repository</c>, <c>EntityFramework</c>, <c>EfCore</c>).
-/// This rule is off by default (<c>isEnabledByDefault: false</c>) and can be enabled
-/// via <c>.editorconfig</c> when strict Clean Architecture enforcement is desired.
-/// </remarks>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
 public sealed class DomainSpecificationLayerAnalyzer : DiagnosticAnalyzer
 {
-    private static readonly string[] InfrastructureNamespaceTokens =
-    [
+    private static readonly ImmutableHashSet<string> InfrastructureNamespaceSegments = ImmutableHashSet.Create(
+        StringComparer.OrdinalIgnoreCase,
         "Infrastructure",
         "Persistence",
         "Repository",
         "Repositories",
         "EntityFramework",
+        "EntityFrameworkCore",
         "EfCore",
         "SqlServer",
+        "PostgreSql",
         "Dapper",
         "MongoDB",
-        "Data"
-    ];
+        "Data",
+        "DataAccess");
 
     /// <inheritdoc/>
     public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics =>
-        [SpecificationDiagnosticDescriptors.DomainSpecificationOutsideDomain];
+        ImmutableArray.Create(SpecificationDiagnosticDescriptors.DomainSpecificationOutsideDomain);
 
     /// <inheritdoc/>
     public override void Initialize(AnalysisContext context)
     {
-        // Stryker disable once all : Roslyn analyzer lifecycle configuration
         context.ConfigureGeneratedCodeAnalysis(GeneratedCodeAnalysisFlags.None);
-        // Stryker disable once all : Roslyn analyzer lifecycle configuration
         context.EnableConcurrentExecution();
         context.RegisterSymbolAction(AnalyzeNamedType, SymbolKind.NamedType);
     }
@@ -52,22 +46,25 @@ public sealed class DomainSpecificationLayerAnalyzer : DiagnosticAnalyzer
     private static void AnalyzeNamedType(SymbolAnalysisContext context)
     {
         var type = (INamedTypeSymbol)context.Symbol;
-
         if (!type.InheritsFromSpecification())
+        {
             return;
+        }
 
-        // Stryker disable once String : Fallback for global namespace where no tokens match
-        var namespaceName = type.ContainingNamespace?.ToString() ?? string.Empty;
-        // Stryker disable once Equality : Token at start of namespace (index 0) must match
-        var matchedToken = InfrastructureNamespaceTokens
-            .FirstOrDefault(token => namespaceName.IndexOf(token, System.StringComparison.OrdinalIgnoreCase) >= 0);
-
-        if (matchedToken is null)
+        if (type.ContainingNamespace is null || type.ContainingNamespace.IsGlobalNamespace)
+        {
             return;
+        }
 
-        // Stryker disable once Linq : Empty DeclaringSyntaxReferences safe access
+        var namespaceName = type.ContainingNamespace.ToDisplayString();
+        bool hasInfraSegment = namespaceName.Split('.').Any(InfrastructureNamespaceSegments.Contains);
+
+        if (!hasInfraSegment)
+        {
+            return;
+        }
+
         var declaration = type.DeclaringSyntaxReferences.FirstOrDefault()?.GetSyntax(context.CancellationToken);
-        // Stryker disable once NullCoalescing : Defensive fallback when syntax reference is missing
         var location = declaration is ClassDeclarationSyntax classDecl
             ? classDecl.Identifier.GetLocation()
             : declaration?.GetLocation() ?? type.Locations[0];

@@ -19,7 +19,7 @@ No currently available .NET library solves this completely:
 ### Target user
 PRIMARY: Senior .NET developers and architects who:
   (a) use Dapper alongside or instead of EF Core, OR
-  (b) target NativeAOT (.NET 9+, serverless, MAUI, edge), OR
+  (b) target NativeAOT (.NET 10, serverless, MAUI, edge), OR
   (c) enforce strict DDD layer separation
 
 NOT THE TARGET: Teams using EF Core exclusively for standard CRUD. Ardalis is better for them today.
@@ -31,7 +31,7 @@ NOT THE TARGET: Teams using EF Core exclusively for standard CRUD. Ardalis is be
 4. Community trust -- downloads, recognizable maintainer (TABLE STAKES)
 5. Integration fit -- works with my existing stack (DIFFERENTIATOR)
 6. Performance -- hot-path evaluation (DIFFERENTIATOR)
-7. AOT compatibility -- growing with .NET 9+ (DIFFERENTIATOR)
+7. AOT compatibility -- growing with .NET 10 (DIFFERENTIATOR)
 8. DDD correctness -- matters to senior architects (DIFFERENTIATOR)
 
 Library currently excels at 5-8 but has critical gaps in 1-4.
@@ -56,7 +56,7 @@ Library currently excels at 5-8 but has critical gaps in 1-4.
 
 ## Section 2 -- Feature Classification
 
-### A. Paridad competitiva (Table Stakes)
+### A. Competitive Parity (Table Stakes)
   - ISpecification<T> / Specification<T>
   - And / Or / Not
   - IsSatisfiedBy(T)
@@ -67,7 +67,7 @@ Library currently excels at 5-8 but has critical gaps in 1-4.
   - XML documentation / IntelliSense
   - Thread safety
 
-### B. Gaps criticos
+### B. Critical Gaps
 
   GAP-CRIT-01: Trimming annotations ([DynamicallyAccessedMembers]) on ExpressionInterpreter + QuerySpecTranslator
   Without: publish-time ILLink warnings break the AOT claim. Severity: CRITICAL. Blocks primary differentiator.
@@ -86,7 +86,7 @@ Library currently excels at 5-8 but has critical gaps in 1-4.
 
   GAP-LOW-01: SPEC008/009/010 analyzers (SPEC001-007 cover most cases; 008-010 add DI + async)
 
-### C. Fortalezas
+### C. Strengths
 
   STR-01: NativeAOT compatibility -- no competitor offers this for a spec library
   STR-02: Dapper/SQL-first pipeline -- no competitor exists at the library level
@@ -96,7 +96,7 @@ Library currently excels at 5-8 but has critical gaps in 1-4.
   STR-06: ExpressionComposer (Invoke-free) -- prevents the most common EF Core expression translation error
   STR-07: Structural expression hashing + compiled delegate cache -- cross-instance cache hits
 
-### D. Diferenciadores (Hard-to-replicate)
+### D. Differentiators (Hard-to-replicate)
 
   DIF-01: AOT-first interpreted evaluation (ExpressionInterpreter)
   To copy: build a full expression interpreter covering all LINQ node types. Months of work.
@@ -296,7 +296,7 @@ Metric: A .NET developer unfamiliar with the library can build a Dapper + spec q
 
 NOW-05: AOT sample project (NativeAOT + Dapper.AOT)
 Problem: No working demonstration that AOT claim is true.
-Initiative: samples/NativeAotDapper/ -- .NET 9 NativeAOT app:
+Initiative: samples/NativeAotDapper/ -- .NET 10 NativeAOT app:
   (a) Specification<T> for domain validation
   (b) QuerySpec<T> for query building
   (c) QuerySpecTranslator + PostgreSqlDialect for SQL generation
@@ -457,7 +457,7 @@ EricksonLopez gives you all of that in a single coherent library.
 
 vs. rolling your own:
 Yes, you can compose Expression<Func<T,bool>> manually. But then you need caching, AOT-safe evaluation, a query descriptor, SQL translation, and analyzers to prevent misuse.
-That is what EricksonLopez provides -- start with the primitives you would build yourself, finished and battle-tested.
+That is what EricksonLopez provides -- start with the primitives you would build yourself, finished and verified by automated quality gates.
 
 ---
 

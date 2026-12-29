@@ -22,7 +22,7 @@ public sealed class ArdalisMigrationAnalyzerTests
         """;
 
     [Fact]
-    public void Descriptor_HasCorrectIdAndSeverity()
+    public void Descriptor_Metadata_HasCorrectIdAndSeverity()
     {
         var descriptor = SpecificationDiagnosticDescriptors.LegacyArdalisSpecificationDetected;
         descriptor.Id.Should().Be("SPEC011");

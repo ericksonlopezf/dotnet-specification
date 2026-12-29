@@ -21,7 +21,10 @@ public sealed class Level5_Processing : ILevel
     private readonly ILogger<Level5_Processing> _logger;
 
     /// <inheritdoc/>
-    public string Name => "Level 5 — Processing";
+    public int LevelNumber => 5;
+
+    /// <inheritdoc/>
+    public string Title => "Level 05 — Execution Mechanics, Batching & Concurrency";
 
     /// <inheritdoc/>
     public string Description => "Batch processing with Page(), conditional filtering with Spec.True/False, concurrency, and CancellationToken.";
@@ -29,20 +32,18 @@ public sealed class Level5_Processing : ILevel
     /// <summary>
     /// Initializes a new instance of the level.
     /// </summary>
-    /// <param name="logger">The logger used for output.</param>
+    /// <param name="logger">The logger for diagnostic output.</param>
     public Level5_Processing(ILogger<Level5_Processing> logger)
     {
         _logger = logger;
     }
 
     /// <inheritdoc/>
-    public async Task ExecuteAsync()
+    public async Task RunAsync()
     {
-        _logger.LogInformation("--- {Name} ---", Name);
+        _logger.LogInformation("--- {Title} ---", Title);
 
-        // ─────────────────────────────────────────────────────────────────
         // Simulated test data — large dataset for batch processing.
-        // ─────────────────────────────────────────────────────────────────
         var allCustomers = Enumerable.Range(1, 50).Select(i => new Customer
         {
             Name = $"Customer-{i:D3}",
@@ -51,10 +52,8 @@ public sealed class Level5_Processing : ILevel
             CreatedAt = DateTime.UtcNow.AddDays(-i)
         }).AsQueryable();
 
-        // ─────────────────────────────────────────────────────────────────
         // 1. Batch Processing with Page(page, pageSize)
         //    Paging through large datasets prevents high memory allocation.
-        // ─────────────────────────────────────────────────────────────────
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
         var cancellationToken = cts.Token;
 
@@ -84,11 +83,9 @@ public sealed class Level5_Processing : ILevel
 
         _logger.LogInformation("[Batch] Processing completed. Total: {Total}", processed);
 
-        // ─────────────────────────────────────────────────────────────────
         // 2. Conditional filtering with Spec.True<T>()
         //    Spec.True<T>() is the neutral identity element for AND:
         //      any.And(Spec.True<T>()) == any (no filtering effect)
-        // ─────────────────────────────────────────────────────────────────
         bool filterByActive = true;   // from request parameters
         bool filterByVip = false;
 
@@ -110,11 +107,9 @@ public sealed class Level5_Processing : ILevel
         _logger.LogInformation("[Conditional] Active filters: isActive={A} isVip={V}  Results: {N}",
             filterByActive, filterByVip, dynamicResult.Count);
 
-        // ─────────────────────────────────────────────────────────────────
         // 3. Spec.False<T>() — neutral identity element for OR.
         //    Useful for building dynamic OR chains.
         //    any.Or(Spec.False<T>()) == any (no effect on the result)
-        // ─────────────────────────────────────────────────────────────────
         var segments = new List<string> { "Alice", "Bob" };
 
         Specification<Customer> nameFilter = Spec.False<Customer>(); // neutral base
@@ -128,9 +123,7 @@ public sealed class Level5_Processing : ILevel
         var segmentQuery = QuerySpec<Customer>.Empty.And(nameFilter);
         _logger.LogInformation("[Or-chain] Spec.False + dynamic OR: criteria={N}", segmentQuery.Criteria.Length);
 
-        // ─────────────────────────────────────────────────────────────────
         // 4. Concurrent processing — specifications are immutable and thread-safe.
-        // ─────────────────────────────────────────────────────────────────
         var sharedSpec = QuerySpec<Customer>.Empty
             .Where(c => c.IsActive)
             .Where(c => c.TotalPurchases > 0)

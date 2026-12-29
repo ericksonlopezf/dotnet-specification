@@ -33,9 +33,7 @@ public sealed class SpecificationLinqExtensionsTests
         new Customer { Id = 4, Name = "Diana", IsActive = false, CreditLimit = 3000m }
     ];
 
-    // ──────────────────────────────────────────────────────────────────────────
     // IEnumerable<T> Extension Tests
-    // ──────────────────────────────────────────────────────────────────────────
 
     [Fact]
     public void Where_OnEnumerable_FiltersMatchingEntities()
@@ -104,9 +102,7 @@ public sealed class SpecificationLinqExtensionsTests
         customers.FirstOrDefault(impossible).Should().BeNull();
     }
 
-    // ──────────────────────────────────────────────────────────────────────────
     // IQueryable<T> Extension Tests
-    // ──────────────────────────────────────────────────────────────────────────
 
     [Fact]
     public void Where_OnQueryable_FiltersMatchingEntities()

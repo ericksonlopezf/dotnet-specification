@@ -11,6 +11,8 @@ Accepted
 **Deciders**: EricksonLopez.Specification architecture audit  
 **Category**: Core Engine / Correctness / Performance
 
+> **v3.0.0 Evolution Note (`BC-019`)**: `ExpressionEqualityComparer` and `ExpressionHasher` were internalized (`internal`) in `v3.0.0`, and `ExpressionCompilationCache` now enforces a bounded LRU capacity (`Capacity = 512`) with De Bruijn lexical parameter coordinates and closure constant extraction.
+
 ---
 
 ## Context

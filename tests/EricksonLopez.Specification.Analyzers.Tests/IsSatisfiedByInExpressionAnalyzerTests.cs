@@ -13,7 +13,7 @@ namespace EricksonLopez.Specification.Analyzers.Tests;
 public sealed class IsSatisfiedByInExpressionAnalyzerTests
 {
     [Fact]
-    public void Descriptor_HasCorrectIdAndSeverity()
+    public void Descriptor_Metadata_HasCorrectIdAndSeverity()
     {
         var descriptor = SpecificationDiagnosticDescriptors.IsSatisfiedByInsideBuildExpression;
         descriptor.Id.Should().Be("SPEC010");

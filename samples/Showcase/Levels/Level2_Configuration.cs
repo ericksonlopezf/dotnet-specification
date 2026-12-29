@@ -1,10 +1,12 @@
 // Copyright © Erickson Lopez. MIT License.
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Linq.Expressions;
-using System.Threading;
+using System.Text.Json;
 using System.Threading.Tasks;
 using EricksonLopez.Specification.Showcase.Domain;
+using EricksonLopez.Specification.Showcase.Support;
 using Microsoft.Extensions.Logging;
 
 namespace EricksonLopez.Specification.Showcase.Levels;
@@ -20,7 +22,10 @@ public sealed class Level2_Configuration : ILevel
     private readonly ILogger<Level2_Configuration> _logger;
 
     /// <inheritdoc/>
-    public string Name => "Level 2 — Complete Configuration";
+    public int LevelNumber => 2;
+
+    /// <inheritdoc/>
+    public string Title => "Level 02 — Complete Configuration & AOT Serialization";
 
     /// <inheritdoc/>
     public string Description => "Complete API of QuerySpec<T>: filters, ordering, pagination, distinct, and extensions.";
@@ -28,47 +33,39 @@ public sealed class Level2_Configuration : ILevel
     /// <summary>
     /// Initializes a new instance of the level.
     /// </summary>
-    /// <param name="logger">The logger used for output.</param>
+    /// <param name="logger">The logger for diagnostic output.</param>
     public Level2_Configuration(ILogger<Level2_Configuration> logger)
     {
         _logger = logger;
     }
 
     /// <inheritdoc/>
-    public Task ExecuteAsync()
+    public Task RunAsync()
     {
-        _logger.LogInformation("--- {Name} ---", Name);
+        _logger.LogInformation("--- {Title} ---", Title);
 
-        // ─────────────────────────────────────────────────────────────────
         // 1. QuerySpec<T>.Empty — starting point for every query descriptor.
         //    An immutable QuerySpec with no criteria, ordering, or pagination.
-        // ─────────────────────────────────────────────────────────────────
         var empty = QuerySpec<Customer>.Empty;
         _logger.LogInformation("[Empty] Criteria: {C}  Orders: {O}", empty.Criteria.Length, empty.OrderClauses.Length);
 
-        // ─────────────────────────────────────────────────────────────────
         // 2. Where — adds AND-combined predicates.
         //    Each call to Where adds an additional criterion.
         //    All criteria are combined with AND in SQL translation.
-        // ─────────────────────────────────────────────────────────────────
         var withFilter = QuerySpec<Customer>.Empty
             .Where(c => c.IsActive)
             .Where(c => c.TotalPurchases > 5);
 
         _logger.LogInformation("[Where] Applied criteria: {N}", withFilter.Criteria.Length);
 
-        // ─────────────────────────────────────────────────────────────────
         // 3. QuerySpecExtensions.And — applies an existing Specification<T>
         //    as an additional filter onto a QuerySpec<T>.
-        // ─────────────────────────────────────────────────────────────────
         var activeSpec = new ActiveCustomerSpecification();
         var withSpecFilter = QuerySpec<Customer>.Empty.And(activeSpec);
         _logger.LogInformation("[And ext] Criteria with spec: {N}", withSpecFilter.Criteria.Length);
 
-        // ─────────────────────────────────────────────────────────────────
         // 4. OrderBy / OrderByDescending / ThenBy / ThenByDescending
         //    Multi-level ordering. Call sequence defines ORDER BY hierarchy.
-        // ─────────────────────────────────────────────────────────────────
         var withOrdering = QuerySpec<Customer>.Empty
             .Where(c => c.IsActive)
             .OrderByDescending(c => c.TotalPurchases)   // ORDER BY total_purchases DESC
@@ -77,9 +74,7 @@ public sealed class Level2_Configuration : ILevel
 
         _logger.LogInformation("[Order] Ordering clauses: {N}", withOrdering.OrderClauses.Length);
 
-        // ─────────────────────────────────────────────────────────────────
         // 5. Skip / Take — low-level offset/limit pagination
-        // ─────────────────────────────────────────────────────────────────
         var withSkipTake = QuerySpec<Customer>.Empty
             .Where(c => c.IsActive)
             .OrderBy(c => c.CreatedAt)
@@ -88,10 +83,8 @@ public sealed class Level2_Configuration : ILevel
 
         _logger.LogInformation("[Skip/Take] Skip: {S}  Take: {T}", withSkipTake.SkipCount, withSkipTake.TakeCount);
 
-        // ─────────────────────────────────────────────────────────────────
         // 6. Page(page, pageSize) — page-number-based pagination.
         //    Page(2, 10) == Skip(10).Take(10)
-        // ─────────────────────────────────────────────────────────────────
         var withPage = QuerySpec<Customer>.Empty
             .Where(c => c.IsActive)
             .OrderBy(c => c.Name)
@@ -99,35 +92,27 @@ public sealed class Level2_Configuration : ILevel
 
         _logger.LogInformation("[Page] Calculated Skip: {S}  Take: {T}", withPage.SkipCount, withPage.TakeCount);
 
-        // ─────────────────────────────────────────────────────────────────
         // 7. Distinct() — eliminates duplicate results (SELECT DISTINCT)
-        // ─────────────────────────────────────────────────────────────────
         var withDistinct = QuerySpec<Customer>.Empty
             .Where(c => c.IsActive)
             .Distinct();
 
         _logger.LogInformation("[Distinct] IsDistinct: {D}", withDistinct.IsDistinct);
 
-        // ─────────────────────────────────────────────────────────────────
         // 8. Search(...) — multi-property search (OR-combined)
-        // ─────────────────────────────────────────────────────────────────
         var withSearch = QuerySpec<Customer>.Empty
             .Search("alice", c => c.Name, c => c.Email);
 
         _logger.LogInformation("[Search] Added criteria for search: {N}", withSearch.Criteria.Length);
 
-        // ─────────────────────────────────────────────────────────────────
         // 9. TagWith(string) — diagnostic query tag / SQL comment
-        // ─────────────────────────────────────────────────────────────────
         var withTag = QuerySpec<Customer>.Empty
             .Where(c => c.IsActive)
             .TagWith("GetActiveCustomersReport");
 
         _logger.LogInformation("[TagWith] Diagnostic tag: {Tag}", withTag.Tag);
 
-        // ─────────────────────────────────────────────────────────────────
         // 10. Keyset / Cursor Pagination (SeekAfter, SeekBefore, WithCursor)
-        // ─────────────────────────────────────────────────────────────────
         var cursorSpec = QuerySpec<Customer>.Empty
             .OrderBy(c => c.CreatedAt)
             .SeekAfter(c => c.CreatedAt, DateTime.UtcNow.AddDays(-7), take: 10);
@@ -141,13 +126,11 @@ public sealed class Level2_Configuration : ILevel
         _logger.LogInformation("[Keyset Cursor] SeekBefore Direction: {Dir}, Take: {Take}",
             cursorBeforeSpec.Cursor?.Direction, cursorBeforeSpec.TakeCount);
 
-        // ─────────────────────────────────────────────────────────────────
         // 11. QuerySpecExtensions — inspection utilities
         //
         //     HasCriteria   → has filters?
         //     HasOrdering   → has ORDER BY clauses?
         //     HasPagination → has Skip or Take?
-        // ─────────────────────────────────────────────────────────────────
         var richSpec = QuerySpec<Customer>.Empty
             .Where(c => c.IsActive)
             .OrderBy(c => c.Name)
@@ -157,10 +140,8 @@ public sealed class Level2_Configuration : ILevel
         _logger.LogInformation("[HasOrdering]   {V}", richSpec.HasOrdering());
         _logger.LogInformation("[HasPagination] {V}", richSpec.HasPagination());
 
-        // ─────────────────────────────────────────────────────────────────
         // 12. BuildCombinedPredicate() — combines all criteria into a
         //     single AND-composed expression tree.
-        // ─────────────────────────────────────────────────────────────────
         var multiSpec = QuerySpec<Customer>.Empty
             .Where(c => c.IsActive)
             .Where(c => c.TotalPurchases > 10);
@@ -168,10 +149,8 @@ public sealed class Level2_Configuration : ILevel
         Expression<Func<Customer, bool>>? combinedPredicate = multiSpec.BuildCombinedPredicate();
         _logger.LogInformation("[BuildCombinedPredicate] Combined predicate: {P}", combinedPredicate);
 
-        // ─────────────────────────────────────────────────────────────────
         // 13. ExpressionSimplifier.Simplify<T>() — predicate simplification.
         //     Applies constant folding: TRUE AND x → x, NOT(NOT(x)) → x, etc.
-        // ─────────────────────────────────────────────────────────────────
         bool filterByActive = false; // dynamic business condition
         var conditionalSpec = filterByActive
             ? Spec.For<Customer>(c => c.IsActive)
@@ -181,14 +160,11 @@ public sealed class Level2_Configuration : ILevel
             .And(Spec.For<Customer>(c => c.TotalPurchases > 0))
             .ToExpression();
 
-        var simplified = ExpressionSimplifier.Simplify(composed);
-        _logger.LogInformation("[ExpressionSimplifier] Simplified expression generated.");
-        _logger.LogInformation("[ExpressionSimplifier] Expr: {E}", simplified);
+        _logger.LogInformation("[Composition] Composed expression generated.");
+        _logger.LogInformation("[Composition] Expr: {E}", composed);
 
-        // ─────────────────────────────────────────────────────────────────
         // 14. QuerySpec<T, TResult> — typed projection.
         //     Projected version adds a selector mapping T → TResult.
-        // ─────────────────────────────────────────────────────────────────
         var projectedSpec = new QuerySpec<Customer, CustomerSummary>()
             .Where(c => c.IsActive)
             .Where(c => c.TotalPurchases > 5)
@@ -207,11 +183,9 @@ public sealed class Level2_Configuration : ILevel
             emptyProjected.Criteria.Length,
             emptyProjected.Selector is null ? "null (requires .Select)" : "configured");
 
-        // ─────────────────────────────────────────────────────────────────
         // 15. OrderClause<T> and OrderDirection
         //     Each .OrderBy/.OrderByDescending/.ThenBy/.ThenByDescending call
         //     adds an OrderClause<T> to QuerySpec.OrderClauses.
-        // ─────────────────────────────────────────────────────────────────
         var orderedSpec = QuerySpec<Customer>.Empty
             .OrderBy(c => c.Name)
             .OrderByDescending(c => c.TotalPurchases);
@@ -222,17 +196,33 @@ public sealed class Level2_Configuration : ILevel
                 clause.KeySelector, clause.Direction);
         }
 
+        // Direct execution of OrderClause.ApplyOrderBy and OrderClause.ApplyThenBy on IQueryable<Customer>
+        var sampleQueryable = new[]
+        {
+            new Customer { Id = Guid.NewGuid(), Name = "Charlie", TotalPurchases = 10, IsActive = true },
+            new Customer { Id = Guid.NewGuid(), Name = "Alice", TotalPurchases = 50, IsActive = true },
+            new Customer { Id = Guid.NewGuid(), Name = "Alice", TotalPurchases = 20, IsActive = true }
+        }.AsQueryable();
+
+        var primaryOrderClause = new OrderClause<Customer, string>(c => c.Name, OrderDirection.Ascending);
+        var secondaryOrderClause = new OrderClause<Customer, int>(c => c.TotalPurchases, OrderDirection.Descending);
+        var untypedOrderClause = new OrderClause<Customer>(c => c.Id, OrderDirection.Ascending);
+
+        IOrderedQueryable<Customer> orderedByPrimary = primaryOrderClause.ApplyOrderBy(sampleQueryable);
+        IOrderedQueryable<Customer> orderedBySecondary = secondaryOrderClause.ApplyThenBy(orderedByPrimary);
+        IOrderedQueryable<Customer> orderedByUntyped = untypedOrderClause.ApplyThenBy(untypedOrderClause.ApplyOrderBy(orderedBySecondary));
+        _logger.LogInformation("[OrderClause.ApplyOrderBy/ApplyThenBy] First customer after multi-ordering: {Name} (Purchases={P})",
+            orderedByUntyped.First().Name, orderedByUntyped.First().TotalPurchases);
+
         // OrderDirection enum: Ascending | Descending
         OrderDirection asc = OrderDirection.Ascending;
         OrderDirection desc = OrderDirection.Descending;
         _logger.LogInformation("[OrderDirection] Ascending={A}  Descending={D}", asc, desc);
 
-        // ─────────────────────────────────────────────────────────────────
         // 16. CursorClause<T> and CursorDirection
         //     .SeekAfter(keySelector, cursorValue, take) — forward keyset pagination
         //     .SeekBefore(keySelector, cursorValue, take) — backward keyset pagination
         //     .WithCursor(cursor) — assigns a prebuilt CursorClause<T>
-        // ─────────────────────────────────────────────────────────────────
         var seekSpec = QuerySpec<Customer>.Empty
             .SeekAfter(c => c.TotalPurchases, 100, take: 10);
 
@@ -249,6 +239,18 @@ public sealed class Level2_Configuration : ILevel
         CursorDirection after = CursorDirection.After;
         CursorDirection before = CursorDirection.Before;
         _logger.LogInformation("[CursorDirection] After={A}  Before={B}", after, before);
+
+        // 17. Native AOT JSON Serialization via ShowcaseJsonContext
+        //     Zero-reflection System.Text.Json source-generated context.
+        var summaryDto = new CustomerSummary(Guid.NewGuid(), "Alice", 30);
+        string serializedSummary = JsonSerializer.Serialize(summaryDto, ShowcaseJsonContext.Default.CustomerSummary);
+        CustomerSummary? roundTripSummary = JsonSerializer.Deserialize(serializedSummary, ShowcaseJsonContext.Default.CustomerSummary);
+        _logger.LogInformation("[Native AOT JSON] Serialized: {Json} | RoundTrip Name: {Name}",
+            serializedSummary, roundTripSummary?.Name ?? "N/A");
+
+        var summaryList = new List<CustomerSummary> { summaryDto };
+        string serializedList = JsonSerializer.Serialize(summaryList, ShowcaseJsonContext.Default.ListCustomerSummary);
+        _logger.LogInformation("[Native AOT JSON List] {Json}", serializedList);
 
         return Task.CompletedTask;
     }

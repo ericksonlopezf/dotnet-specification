@@ -10,10 +10,10 @@ namespace EricksonLopez.Specification;
 public static class FullTextExtensions
 {
     /// <summary>
-    /// Evaluates whether the string contains the specified full-text search query.
+    /// Determines whether the string contains the specified full-text search query using case-insensitive ordinal matching.
     /// </summary>
-    /// <param name="value">The string value to evaluate.</param>
-    /// <param name="query">The search terms to match.</param>
+    /// <param name="value">The string value to evaluate; returns <see langword="false"/> when <see langword="null"/>.</param>
+    /// <param name="query">The search terms to match; returns <see langword="false"/> when <see langword="null"/>.</param>
     /// <returns><see langword="true"/> if <paramref name="value"/> matches the search query; otherwise, <see langword="false"/>.</returns>
     public static bool MatchesFullText(this string? value, string query)
     {

@@ -25,7 +25,7 @@ public sealed class SpecTests
     }
 
     [Fact]
-    public void True_ReturnsSpecificationThatIsAlwaysSatisfied()
+    public void True_DefaultSpec_ReturnsSpecificationThatIsAlwaysSatisfied()
     {
         var spec = Spec.True<Customer>();
         spec.IsSatisfiedBy(new Customer()).Should().BeTrue();
@@ -35,7 +35,7 @@ public sealed class SpecTests
     }
 
     [Fact]
-    public void False_ReturnsSpecificationThatIsNeverSatisfied()
+    public void False_DefaultSpec_ReturnsSpecificationThatIsNeverSatisfied()
     {
         var spec = Spec.False<Customer>();
         spec.IsSatisfiedBy(new Customer()).Should().BeFalse();
@@ -45,7 +45,7 @@ public sealed class SpecTests
     }
 
     [Fact]
-    public void Between_CreatesRangeSpecification()
+    public void Between_LowerAndUpperBounds_CreatesRangeSpecification()
     {
         var spec = Spec.Between<Customer, decimal>(c => c.CreditLimit, 100m, 500m);
         spec.IsSatisfiedBy(new Customer { CreditLimit = 50m }).Should().BeFalse();
@@ -105,7 +105,7 @@ public sealed class SpecTests
     }
 
     [Fact]
-    public void BetweenExtensions_EvaluatesCorrectly()
+    public void BetweenExtensions_CandidateValues_EvaluatesCorrectly()
     {
         25.Between(18, 65).Should().BeTrue();
         18.Between(18, 65).Should().BeTrue();
@@ -115,7 +115,7 @@ public sealed class SpecTests
     }
 
     [Fact]
-    public void FullText_CreatesFullTextSpecification()
+    public void FullText_SearchTerm_CreatesFullTextSpecification()
     {
         var spec = Spec.FullText<Customer>(c => c.Name, "alice");
         spec.IsSatisfiedBy(new Customer { Name = "Alice in Wonderland" }).Should().BeTrue();
@@ -133,7 +133,7 @@ public sealed class SpecTests
     }
 
     [Fact]
-    public void FullTextExtensions_EvaluatesCorrectly()
+    public void FullTextExtensions_CandidateValues_EvaluatesCorrectly()
     {
         "Hello World".MatchesFullText("world").Should().BeTrue();
         "Hello World".MatchesFullText("xyz").Should().BeFalse();
@@ -141,7 +141,7 @@ public sealed class SpecTests
     }
 
     [Fact]
-    public void InRange_CreatesRangeSpecification()
+    public void InRange_LowerAndUpperBounds_CreatesRangeSpecification()
     {
         var spec = Spec.InRange<Customer, decimal>(c => c.CreditLimit, 100m, 500m);
         spec.IsSatisfiedBy(new Customer { CreditLimit = 250m }).Should().BeTrue();
@@ -152,7 +152,7 @@ public sealed class SpecTests
     }
 
     [Fact]
-    public void RangeExtensions_EvaluatesCorrectly()
+    public void RangeExtensions_CandidateValues_EvaluatesCorrectly()
     {
         50.InRange(10, 100).Should().BeTrue();
         10.InRange(10, 100).Should().BeTrue(); // Lower bound exact
@@ -168,7 +168,7 @@ public sealed class SpecTests
     }
 
     [Fact]
-    public void Search_MatchesAcrossMultipleProperties()
+    public void Search_SearchTerm_MatchesAcrossMultipleProperties()
     {
         var spec = Spec.Search<Customer>("Acme", c => c.Name, c => c.CountryCode);
 
@@ -232,9 +232,7 @@ public sealed class SpecTests
         spec.Criteria.Should().HaveCount(1);
     }
 
-    // ──────────────────────────────────────────────────────────────────────────
     // Spec.All and Spec.Any Combinators
-    // ──────────────────────────────────────────────────────────────────────────
 
     [Fact]
     public void All_WithNullSpecifications_ThrowsArgumentNullException()
@@ -358,9 +356,7 @@ public sealed class SpecTests
         anySpec.IsSatisfiedBy(new Customer { IsActive = false, CreditLimit = 100m, CountryCode = "CA" }).Should().BeFalse();
     }
 
-    // ──────────────────────────────────────────────────────────────────────────
     // Neutral Element Simplification with True / False
-    // ──────────────────────────────────────────────────────────────────────────
 
     [Fact]
     public void True_And_Specification_SimplifiesToOriginalExpression()
@@ -382,9 +378,7 @@ public sealed class SpecTests
         composed.IsSatisfiedBy(new Customer { IsActive = false }).Should().BeFalse();
     }
 
-    // ──────────────────────────────────────────────────────────────────────────
     // IEnumerable<Specification<T>> Overloads
-    // ──────────────────────────────────────────────────────────────────────────
 
     [Fact]
     public void All_WithNullEnumerable_ThrowsArgumentNullException()

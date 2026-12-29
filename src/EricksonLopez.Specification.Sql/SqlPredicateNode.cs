@@ -1,8 +1,7 @@
 // Copyright © Erickson Lopez. MIT License.
-
 namespace EricksonLopez.Specification.Sql;
 
 /// <summary>
-/// Provides an abstract base record for all SQL predicate AST nodes.
+/// Represents the base class for all nodes in a SQL predicate AST.
 /// </summary>
 public abstract record SqlPredicateNode;

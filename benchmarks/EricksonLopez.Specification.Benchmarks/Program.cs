@@ -1,6 +1,12 @@
 // Copyright © Erickson Lopez. MIT License.
-// Run all benchmarks in this assembly
 using BenchmarkDotNet.Running;
 
-BenchmarkSwitcher.FromAssembly(typeof(Program).Assembly).RunAll();
-
+var switcher = BenchmarkSwitcher.FromAssembly(typeof(Program).Assembly);
+if (args.Length == 0)
+{
+    switcher.RunAll();
+}
+else
+{
+    switcher.Run(args);
+}

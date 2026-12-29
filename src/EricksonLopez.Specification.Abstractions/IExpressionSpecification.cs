@@ -28,5 +28,39 @@ public interface IExpressionSpecification<
     /// The default implementation delegates to <see cref="ExpressionDebugFormatterRegistry"/>.
     /// </remarks>
     string ToDebugString() => ExpressionDebugFormatterRegistry.Format(ToExpression());
+
+    /// <summary>
+    /// Compiles or retrieves the cached predicate delegate for this specification expression.
+    /// </summary>
+    /// <returns>A compiled predicate delegate.</returns>
+    /// <remarks>
+    /// <para>
+    /// For reference types, the default implementation wraps the compiled delegate with a null-candidate guard
+    /// that throws <see cref="ArgumentNullException"/> if invoked with <see langword="null"/>.
+    /// </para>
+    /// <para>
+    /// This method requires dynamic code generation and is not compatible with Native AOT or trimmed deployments;
+    /// prefer <see cref="ISpecification{T}.IsSatisfiedBy"/> or an interpreted evaluator in AOT environments.
+    /// </para>
+    /// </remarks>
+    [RequiresDynamicCode("Compiles the specification expression to a delegate at runtime. Not compatible with Native AOT.")]
+    [RequiresUnreferencedCode("Expression compilation may require types that are trimmed.")]
+    Func<T, bool> ToCompiledPredicate()
+    {
+        var expression = ToExpression();
+        if (typeof(T).IsValueType)
+        {
+            return expression.Compile();
+        }
+
+        var param = expression.Parameters[0];
+        var ctor = typeof(ArgumentNullException).GetConstructor([typeof(string)])!;
+        var nullCheck = Expression.IfThen(
+            Expression.ReferenceEqual(param, Expression.Constant(null, typeof(T))),
+            Expression.Throw(Expression.New(ctor, Expression.Constant("candidate"))));
+        return Expression.Lambda<Func<T, bool>>(
+            Expression.Block(typeof(bool), nullCheck, expression.Body),
+            param).Compile();
+    }
 }
 

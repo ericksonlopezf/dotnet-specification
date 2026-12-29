@@ -6,11 +6,13 @@ using System.Threading.Tasks;
 namespace EricksonLopez.Specification.EntityFrameworkCore.Tests;
 
 using System.Collections.Generic;
+using System.Data.Common;
 using System.Linq;
 using AwesomeAssertions;
 using EricksonLopez.Specification;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Xunit;
 
 /// <summary>
@@ -30,6 +32,7 @@ public sealed class EfReadRepositorySqliteTests : IAsyncLifetime
 
         var options = new DbContextOptionsBuilder<TestSpecDbContext>()
             .UseSqlite(_connection)
+            .UseSpecification()
             .Options;
 
         _dbContext = new TestSpecDbContext(options);
@@ -239,6 +242,195 @@ public sealed class EfReadRepositorySqliteTests : IAsyncLifetime
             .Where(p => p.IsActive);
         var projEmptyQuery = EfSpecificationEvaluator.GetQuery(_dbContext.Products, projEmptySpec);
         projEmptyQuery.ToQueryString().Should().NotContain("--");
+    }
+
+    [Fact]
+    public async Task SpecFullText_WithUseSpecification_TranslatesToSqlLikeAndFiltersMatchingEntities()
+    {
+        // Arrange
+        var spec = Spec.FullText<Product>(p => p.Name, "Laptop");
+
+        // Act
+        var results = await _dbContext.Products.Where(spec.ToExpression()).ToListAsync();
+
+        // Assert
+        results.Should().ContainSingle();
+        results[0].Name.Should().Be("Laptop");
+    }
+
+    [Fact]
+    public async Task SpecFullText_CaseInsensitiveMatch_TranslatesAndFindsEntity()
+    {
+        // Arrange - "laptop" in lower case should match "Laptop"
+        var spec = Spec.FullText<Product>(p => p.Name, "laptop");
+
+        // Act
+        var results = await _dbContext.Products.Where(spec.ToExpression()).ToListAsync();
+
+        // Assert
+        results.Should().ContainSingle();
+        results[0].Name.Should().Be("Laptop");
+    }
+
+    [Fact]
+    public async Task SpecFullText_DynamicParameterWithWildcards_TranslatesWithReplaceEscapingAndMatchesLiterally()
+    {
+        _dbContext.Products.AddRange(
+            new Product { Id = 10, Name = "Promo 100%_\\Deal", Price = 10m, IsActive = true },
+            new Product { Id = 11, Name = "Promo 100abcDeal", Price = 10m, IsActive = true },
+            new Product { Id = 12, Name = "slash\\item", Price = 10m, IsActive = true },
+            new Product { Id = 13, Name = "slashitem", Price = 10m, IsActive = true },
+            new Product { Id = 14, Name = "pct%item", Price = 10m, IsActive = true },
+            new Product { Id = 15, Name = "pctxitem", Price = 10m, IsActive = true },
+            new Product { Id = 16, Name = "und_item", Price = 10m, IsActive = true },
+            new Product { Id = 17, Name = "undxitem", Price = 10m, IsActive = true });
+        await _dbContext.SaveChangesAsync();
+
+        string dynamicTerm = "100%_\\";
+        var query = _dbContext.Products.Where(p => p.Name.MatchesFullText(dynamicTerm));
+        var sql = query.ToQueryString();
+        sql.Should().Contain("REPLACE(").And.Contain("LOWER(").And.Contain("LIKE");
+        (await query.ToListAsync()).Should().ContainSingle().Which.Id.Should().Be(10);
+
+        string slashTerm = "h\\i";
+        (await _dbContext.Products.Where(p => p.Name.MatchesFullText(slashTerm)).ToListAsync())
+            .Should().ContainSingle().Which.Id.Should().Be(12);
+
+        string pctTerm = "t%i";
+        (await _dbContext.Products.Where(p => p.Name.MatchesFullText(pctTerm)).ToListAsync())
+            .Should().ContainSingle().Which.Id.Should().Be(14);
+
+        string undTerm = "d_i";
+        (await _dbContext.Products.Where(p => p.Name.MatchesFullText(undTerm)).ToListAsync())
+            .Should().ContainSingle().Which.Id.Should().Be(16);
+    }
+
+    [Fact]
+    public async Task EfReadRepository_AllAsyncMethods_DoNotCaptureSynchronizationContext()
+    {
+        var interceptor = new DeferredCommandInterceptor();
+        var options = new DbContextOptionsBuilder<TestSpecDbContext>()
+            .UseSqlite(_connection)
+            .UseSpecification()
+            .AddInterceptors(interceptor)
+            .Options;
+
+        await using var ctx = new TestSpecDbContext(options);
+        var repo = new EfReadRepository<TestSpecDbContext, Product>(ctx);
+        var syncCtx = new RecordingSynchronizationContext();
+        var prev = SynchronizationContext.Current;
+        var spec = new QuerySpec<Product>().Where(p => p.Id == 1);
+        var projSpec = new QuerySpec<Product, ProductDto>().Where(p => p.Id == 1).Select(p => new ProductDto(p.Id, p.Name));
+
+        // 1. GetByIdAsync
+        var tcs1 = interceptor.ArmReader();
+        SynchronizationContext.SetSynchronizationContext(syncCtx);
+        var p1 = repo.GetByIdAsync(1);
+        SynchronizationContext.SetSynchronizationContext(prev);
+        tcs1.SetResult(default);
+        (await p1)!.Id.Should().Be(1);
+
+        // 2. FirstOrDefaultAsync
+        var tcs2 = interceptor.ArmReader();
+        SynchronizationContext.SetSynchronizationContext(syncCtx);
+        var p2 = repo.FirstOrDefaultAsync(spec);
+        SynchronizationContext.SetSynchronizationContext(prev);
+        tcs2.SetResult(default);
+        (await p2)!.Id.Should().Be(1);
+
+        // 3. ListAsync
+        var tcs3 = interceptor.ArmReader();
+        SynchronizationContext.SetSynchronizationContext(syncCtx);
+        var p3 = repo.ListAsync(spec);
+        SynchronizationContext.SetSynchronizationContext(prev);
+        tcs3.SetResult(default);
+        (await p3).Should().ContainSingle();
+
+        // 4. CountAsync
+        var tcs4 = interceptor.ArmReader();
+        SynchronizationContext.SetSynchronizationContext(syncCtx);
+        var p4 = repo.CountAsync(spec);
+        SynchronizationContext.SetSynchronizationContext(prev);
+        tcs4.SetResult(default);
+        (await p4).Should().Be(1);
+
+        // 5. AnyAsync
+        var tcs5 = interceptor.ArmReader();
+        SynchronizationContext.SetSynchronizationContext(syncCtx);
+        var p5 = repo.AnyAsync(spec);
+        SynchronizationContext.SetSynchronizationContext(prev);
+        tcs5.SetResult(default);
+        (await p5).Should().BeTrue();
+
+        // 6. SingleOrDefaultAsync
+        var tcs6 = interceptor.ArmReader();
+        SynchronizationContext.SetSynchronizationContext(syncCtx);
+        var p6 = repo.SingleOrDefaultAsync(spec);
+        SynchronizationContext.SetSynchronizationContext(prev);
+        tcs6.SetResult(default);
+        (await p6)!.Id.Should().Be(1);
+
+        // 7. Projected ListAsync
+        var tcs7 = interceptor.ArmReader();
+        SynchronizationContext.SetSynchronizationContext(syncCtx);
+        var p7 = repo.ListAsync(projSpec);
+        SynchronizationContext.SetSynchronizationContext(prev);
+        tcs7.SetResult(default);
+        (await p7).Should().ContainSingle();
+
+        syncCtx.PostCount.Should().Be(0);
+    }
+
+    private sealed class RecordingSynchronizationContext : SynchronizationContext
+    {
+        public int PostCount;
+
+        public override void Post(SendOrPostCallback d, object? state)
+        {
+            Interlocked.Increment(ref PostCount);
+            ThreadPool.QueueUserWorkItem(_ => d(state));
+        }
+    }
+
+    private sealed class DeferredCommandInterceptor : DbCommandInterceptor
+    {
+        private TaskCompletionSource<InterceptionResult<DbDataReader>>? _nextReader;
+        private TaskCompletionSource<InterceptionResult<object>>? _nextScalar;
+
+        public TaskCompletionSource<bool> ArmReader()
+        {
+            var gate = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var readerTcs = new TaskCompletionSource<InterceptionResult<DbDataReader>>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var scalarTcs = new TaskCompletionSource<InterceptionResult<object>>(TaskCreationOptions.RunContinuationsAsynchronously);
+            _nextReader = readerTcs;
+            _nextScalar = scalarTcs;
+            _ = gate.Task.ContinueWith(_ =>
+            {
+                readerTcs.TrySetResult(default);
+                scalarTcs.TrySetResult(default);
+            }, TaskScheduler.Default);
+            return gate;
+        }
+
+        public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
+            DbCommand command,
+            CommandEventData eventData,
+            InterceptionResult<DbDataReader> result,
+            CancellationToken cancellationToken = default)
+        {
+            var pending = Interlocked.Exchange(ref _nextReader, null);
+            return pending is not null ? new ValueTask<InterceptionResult<DbDataReader>>(pending.Task) : base.ReaderExecutingAsync(command, eventData, result, cancellationToken);
+        }
+
+        public override ValueTask<InterceptionResult<object>> ScalarExecutingAsync(
+            DbCommand command,
+            CommandEventData eventData,
+            InterceptionResult<object> result,
+            CancellationToken cancellationToken = default)
+        {
+            var pending = Interlocked.Exchange(ref _nextScalar, null);
+            return pending is not null ? new ValueTask<InterceptionResult<object>>(pending.Task) : base.ScalarExecutingAsync(command, eventData, result, cancellationToken);
+        }
     }
 }
 

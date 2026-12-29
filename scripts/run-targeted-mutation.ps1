@@ -1,4 +1,4 @@
-# Copyright © Erickson Lopez. MIT License.
+# Copyright (c) Erickson Lopez. MIT License.
 <#
 .SYNOPSIS
     Executes targeted Stryker.NET mutation testing on projects affected by current git changes.
@@ -95,7 +95,7 @@ $ErrorActionPreference = $prevEAP
 $changedFiles = $rawDiff | Where-Object { [string]::IsNullOrWhiteSpace($_) -eq $false -and $_ -notmatch '^\s*fatal:' }
 
 Write-Host "Detected $($changedFiles.Count) changed file(s):" -ForegroundColor Yellow
-$changedFiles | ForEach-Object { Write-Host "  • $_" -ForegroundColor DarkGray }
+$changedFiles | ForEach-Object { Write-Host "  * $_" -ForegroundColor DarkGray }
 
 $affectedConfigs = [System.Collections.Generic.HashSet[string]]::new()
 
@@ -103,7 +103,7 @@ foreach ($file in $changedFiles) {
     $normalized = $file.Replace("\", "/")
     
     foreach ($sourceKey in $ProjectMap.Keys) {
-        if ($normalized.StartsWith($sourceKey)) {
+        if ($normalized.StartsWith("$sourceKey/") -or $normalized -eq $sourceKey) {
             $config = $ProjectMap[$sourceKey]
             [void]$affectedConfigs.Add($config)
             Write-Host "  -> Affected component: $sourceKey ($config)" -ForegroundColor Green
@@ -111,7 +111,7 @@ foreach ($file in $changedFiles) {
     }
     
     foreach ($testKey in $TestToConfigMap.Keys) {
-        if ($normalized.StartsWith($testKey)) {
+        if ($normalized.StartsWith("$testKey/") -or $normalized -eq $testKey) {
             if ($testKey -eq "tests/EricksonLopez.Specification.Tests") {
                 if ($normalized -match "Result") {
                     [void]$affectedConfigs.Add("stryker-result-config.json")
@@ -137,7 +137,7 @@ foreach ($file in $changedFiles) {
 }
 
 if ($affectedConfigs.Count -eq 0) {
-    Write-Host "`n✅ No production C# source or test files changed in this changeset." -ForegroundColor Green
+    Write-Host "`n[OK] No production C# source or test files changed in this changeset." -ForegroundColor Green
     Write-Host "Targeted mutation testing skipped. Zero CI cycle penalty." -ForegroundColor Green
     exit 0
 }
@@ -148,7 +148,7 @@ $failedCount = 0
 foreach ($config in $affectedConfigs) {
     $configPath = Join-Path $RepoRoot $config
     if (-not (Test-Path $configPath)) {
-        Write-Host "⚠️ Warning: Config file $config not found, skipping." -ForegroundColor Yellow
+        Write-Host "[WARN] Warning: Config file $config not found, skipping." -ForegroundColor Yellow
         continue
     }
 
@@ -158,17 +158,17 @@ foreach ($config in $affectedConfigs) {
 
     & dotnet stryker --config-file $config --mutation-level $MutationLevel
     if ($LASTEXITCODE -ne 0) {
-        Write-Host "❌ Stryker mutation test failed for $config (Exit code: $LASTEXITCODE)" -ForegroundColor Red
+        Write-Host "[FAIL] Stryker mutation test failed for $config (Exit code: $LASTEXITCODE)" -ForegroundColor Red
         $failedCount++
     } else {
-        Write-Host "✅ Stryker passed for $config" -ForegroundColor Green
+        Write-Host "[PASS] Stryker passed for $config" -ForegroundColor Green
     }
 }
 
 if ($failedCount -gt 0) {
-    Write-Host "`n❌ Targeted mutation testing failed for $failedCount package(s)." -ForegroundColor Red
+    Write-Host "`n[FAIL] Targeted mutation testing failed for $failedCount package(s)." -ForegroundColor Red
     exit 1
 }
 
-Write-Host "`n✅ All targeted mutation tests passed successfully." -ForegroundColor Green
+Write-Host "`n[PASS] All targeted mutation tests passed successfully." -ForegroundColor Green
 exit 0

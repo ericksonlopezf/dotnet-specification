@@ -2,7 +2,7 @@
 
 > **Version**: 1.0 — Post-Audit Execution (2026-08-14)  
 > **Auditor/Architect**: Principal .NET Architect & DDD Specialist  
-> **Repository**: `EricksonLopez.Specification` (.NET 8 & 10 / C# 13)
+> **Repository**: `EricksonLopez.Specification` (.NET 10 LTS / C# 14)
 
 ---
 

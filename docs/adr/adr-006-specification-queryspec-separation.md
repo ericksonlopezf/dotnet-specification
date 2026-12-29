@@ -65,13 +65,6 @@ The audit validated whether EricksonLopez should follow this pattern or maintain
 ## Canonical Pattern
 
 ```csharp
-// Domain (predicate only)
-public sealed class ActivePremiumCustomer : Specification<Customer>
-{
-    protected override Expression<Func<Customer, bool>> BuildExpression()
-        => c => c.IsActive && c.TotalPurchases >= 1_000m;
-}
-
 // Application (combines predicate + query descriptor)
 var query = new ActivePremiumCustomer()
     .ToQuerySpec()
@@ -80,4 +73,11 @@ var query = new ActivePremiumCustomer()
 
 // Domain — pure unit test, zero infrastructure
 Assert.True(new ActivePremiumCustomer().IsSatisfiedBy(customer));
+
+// Domain (predicate only)
+public sealed class ActivePremiumCustomer : Specification<Customer>
+{
+    protected override Expression<Func<Customer, bool>> BuildExpression()
+        => c => c.IsActive && c.TotalPurchases >= 1_000m;
+}
 ```

@@ -76,15 +76,21 @@ builder.Services.AddSingleton<VipCustomerSpecification>();
 Use the official DI extensions from `EricksonLopez.Specification.EntityFrameworkCore`:
 
 ```csharp
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using EricksonLopez.Specification.EntityFrameworkCore;
 
-// Registers EF Core read repositories and evaluators:
-builder.Services.AddSpecificationEntityFramework<AppDbContext>(options =>
+// Register your DbContext (optionally calling .UseSpecification() for Spec.FullText translation):
+builder.Services.AddDbContext<AppDbContext>(options =>
 {
     options.UseNpgsql(builder.Configuration.GetConnectionString("DefaultConnection"));
+    options.UseSpecification();
 });
 
-// Register specific entity read repositories:
+// Registers ISpecificationEvaluator (Singleton) and open-generic IReadRepository<> (Scoped):
+builder.Services.AddSpecificationEntityFramework<AppDbContext>();
+
+// Or register explicit multi-DbContext typed entity read repositories:
 builder.Services.AddEfReadRepository<AppDbContext, Customer>();
 builder.Services.AddEfReadRepository<AppDbContext, Order>();
 ```
@@ -93,13 +99,16 @@ builder.Services.AddEfReadRepository<AppDbContext, Order>();
 
 ## ⚡ CQRS Query Handler Implementation
 
-Here is a production-ready MediatR / CQRS Query Handler:
+Here is a production-ready `EricksonLopez.Mediator` CQRS Query Handler:
 
 ```csharp
-public sealed record GetVipCustomersQuery(int Page = 1, int PageSize = 20) 
-    : IRequest<IReadOnlyList<CustomerSummary>>;
+using EricksonLopez.Mediator;
+using EricksonLopez.Specification;
 
-public sealed class GetVipCustomersHandler : IRequestHandler<GetVipCustomersQuery, IReadOnlyList<CustomerSummary>>
+public sealed record GetVipCustomersQuery(int Page = 1, int PageSize = 20) 
+    : IQuery<IReadOnlyList<CustomerSummary>>;
+
+public sealed class GetVipCustomersHandler : IQueryHandler<GetVipCustomersQuery, IReadOnlyList<CustomerSummary>>
 {
     private readonly IReadRepository<Customer> _customerRepository;
     private readonly ActiveCustomerSpecification _activeSpec;
@@ -115,14 +124,14 @@ public sealed class GetVipCustomersHandler : IRequestHandler<GetVipCustomersQuer
         _vipSpec = vipSpec;
     }
 
-    public async Task<IReadOnlyList<CustomerSummary>> Handle(
+    public async ValueTask<IReadOnlyList<CustomerSummary>> Handle(
         GetVipCustomersQuery request, 
         CancellationToken cancellationToken)
     {
         // Compose domain rules with projection and pagination:
-        var querySpec = new QuerySpec<Customer, CustomerSummary>()
-            .And(_activeSpec)
-            .And(_vipSpec)
+        var querySpec = QuerySpec<Customer, CustomerSummary>.Empty
+            .Where(_activeSpec)
+            .Where(_vipSpec)
             .OrderByDescending(c => c.TotalPurchases)
             .ThenBy(c => c.Name)
             .Page(request.Page, request.PageSize)
@@ -154,11 +163,13 @@ The library ships built-in OpenTelemetry instrumentation in `EricksonLopez.Speci
 
 - **ActivitySource**: `"EricksonLopez.Specification"`
 - **Meter**: `"EricksonLopez.Specification"`
-  - `specification.evaluations`: Total count of evaluated specifications
-  - `specification.compositions`: Count of composed specifications (And/Or/Not)
-  - `specification.sql_translations`: Total SQL query translations
-  - `specification.evaluation_duration`: Histogram measuring in-memory evaluation latency
-  - `specification.sql_translation_duration`: Histogram measuring AST-to-SQL translation latency
+  - `specification.created`: Total count of created specification instances
+  - `specification.evaluated`: Total count of evaluated specifications
+  - `specification.composed`: Count of composed specifications (`And`/`Or`/`Not`)
+  - `specification.compiled`: Count of compiled predicate delegates
+  - `specification.expression.cache.hits` / `.misses`: JIT compilation cache hits and misses
+  - `specification.sql.translations`: Total SQL query translations
+  - `specification.sql.translation.duration`: Histogram measuring AST-to-SQL translation latency (`ms`)
 
 To enable in your telemetry setup:
 

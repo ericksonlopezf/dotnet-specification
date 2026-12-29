@@ -1,6 +1,8 @@
 // Copyright © Erickson Lopez. MIT License.
 using System;
+using System.Collections;
 using System.Collections.Generic;
+using System.Linq;
 using System.Text;
 using EricksonLopez.Specification.Sql;
 
@@ -17,6 +19,7 @@ namespace EricksonLopez.Specification.PostgreSql;
 /// <item>Identifiers are quoted with double-quotes: <c>"table_name"</c></item>
 /// <item>Parameters use the named format: <c>@paramName</c></item>
 /// <item>LIMIT and OFFSET for pagination</item>
+/// <item>Native array binding (<c>= ANY(@param)</c>) for collection membership</item>
 /// <item>ILIKE for case-insensitive string matching (opt-in)</item>
 /// </list>
 /// </remarks>
@@ -43,22 +46,63 @@ public sealed class PostgreSqlDialect : SqlDialectBase
     }
 
     /// <inheritdoc/>
-    /// <exception cref="ArgumentException"><paramref name="identifier"/> is <see langword="null"/> or whitespace</exception>
+    /// <exception cref="ArgumentException"><paramref name="identifier"/> is <see langword="null"/>, whitespace, or contains NUL characters.</exception>
     public override string QuoteIdentifier(string identifier)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(identifier);
-        // Stryker disable once String : Quoting empty identifier is rejected by ThrowIfNullOrWhiteSpace
+        RejectNullCharacters(identifier, nameof(identifier));
         return $"\"{identifier.Replace("\"", "\"\"", StringComparison.Ordinal)}\"";
     }
 
     /// <inheritdoc/>
-    /// <exception cref="ArgumentNullException"><paramref name="model"/> or <paramref name="parameters"/> is <see langword="null"/></exception>
+    protected override object? NormalizeParameterValue(object? value)
+    {
+        if (value is null or string or byte[] or Array)
+        {
+            return value;
+        }
+
+        if (value is IEnumerable enumerable)
+        {
+            return enumerable switch
+            {
+                IEnumerable<int> ints => ints.ToArray(),
+                IEnumerable<long> longs => longs.ToArray(),
+                IEnumerable<short> shorts => shorts.ToArray(),
+                IEnumerable<Guid> guids => guids.ToArray(),
+                IEnumerable<string> strings => strings.ToArray(),
+                IEnumerable<decimal> decimals => decimals.ToArray(),
+                IEnumerable<double> doubles => doubles.ToArray(),
+                IEnumerable<float> floats => floats.ToArray(),
+                IEnumerable<bool> bools => bools.ToArray(),
+                IEnumerable<DateTime> dates => dates.ToArray(),
+                IEnumerable<DateTimeOffset> offsets => offsets.ToArray(),
+                IEnumerable<DateOnly> dateOnlies => dateOnlies.ToArray(),
+                IEnumerable<TimeOnly> timeOnlies => timeOnlies.ToArray(),
+                _ => MaterializeUntypedArray(enumerable)
+            };
+        }
+
+        return value;
+    }
+
+    private static object?[] MaterializeUntypedArray(IEnumerable enumerable)
+    {
+        var list = new List<object?>();
+        foreach (var item in enumerable)
+        {
+            list.Add(item);
+        }
+
+        return list.ToArray();
+    }
+
+    /// <inheritdoc/>
+    /// <exception cref="ArgumentNullException"><paramref name="model"/> or <paramref name="parameters"/> is <see langword="null"/>.</exception>
     protected override Dictionary<string, IReadOnlyList<string>> BuildInExpansions(
         QueryModel model, Dictionary<string, object?> parameters)
     {
-        // Stryker disable once Statement : Defensive null guard
         ArgumentNullException.ThrowIfNull(model);
-        // Stryker disable once Statement : Defensive null guard
         ArgumentNullException.ThrowIfNull(parameters);
 
         // PostgreSQL uses native array binding (= ANY(@param)), so collections are not expanded.
@@ -66,18 +110,14 @@ public sealed class PostgreSqlDialect : SqlDialectBase
     }
 
     /// <inheritdoc/>
-    /// <exception cref="ArgumentNullException"><paramref name="sql"/>, <paramref name="inNode"/>, or <paramref name="inExpansions"/> is <see langword="null"/></exception>
+    /// <exception cref="ArgumentNullException"><paramref name="sql"/>, <paramref name="inNode"/>, or <paramref name="inExpansions"/> is <see langword="null"/>.</exception>
     protected override void RenderInPredicate(StringBuilder sql, InPredicateNode inNode, Dictionary<string, IReadOnlyList<string>> inExpansions)
     {
-        // Stryker disable once Statement : Defensive null guard
         ArgumentNullException.ThrowIfNull(sql);
-        // Stryker disable once Statement : Defensive null guard
         ArgumentNullException.ThrowIfNull(inNode);
-        // Stryker disable once Statement : Defensive null guard
         ArgumentNullException.ThrowIfNull(inExpansions);
 
-        // PostgreSQL: column = ANY(@param) for arrays, or NOT (column = ANY(@param)) for negation.
-        // Npgsql handles IEnumerable<T> parameters bound to ANY(@p) natively.
+        RejectNullCharacters(inNode.ColumnName, nameof(inNode));
         if (inNode.Negated)
         {
             sql.Append("NOT (")
@@ -96,13 +136,14 @@ public sealed class PostgreSqlDialect : SqlDialectBase
     }
 
     /// <inheritdoc/>
-    /// <exception cref="ArgumentNullException"><paramref name="sql"/> or <paramref name="fullText"/> is <see langword="null"/></exception>
+    /// <exception cref="ArgumentNullException"><paramref name="sql"/> or <paramref name="fullText"/> is <see langword="null"/>.</exception>
     protected override void RenderFullTextPredicate(StringBuilder sql, FullTextPredicateNode fullText)
     {
-        // Stryker disable once Statement : Defensive null guard
         ArgumentNullException.ThrowIfNull(sql);
-        // Stryker disable once Statement : Defensive null guard
         ArgumentNullException.ThrowIfNull(fullText);
+
+        RejectNullCharacters(fullText.ColumnName, nameof(fullText));
+        FullTextPredicateNode.ValidateLanguageIdentifier(fullText.Language);
 
         sql.Append("to_tsvector('")
            .Append(fullText.Language)
@@ -113,23 +154,6 @@ public sealed class PostgreSqlDialect : SqlDialectBase
            .Append("', @")
            .Append(fullText.ParameterName)
            .Append(')');
-    }
-
-    /// <inheritdoc/>
-    /// <exception cref="ArgumentNullException"><paramref name="sql"/> or <paramref name="range"/> is <see langword="null"/></exception>
-    protected override void RenderRangePredicate(StringBuilder sql, RangePredicateNode range)
-    {
-        // Stryker disable once Statement : Defensive null guard
-        ArgumentNullException.ThrowIfNull(sql);
-        // Stryker disable once Statement : Defensive null guard
-        ArgumentNullException.ThrowIfNull(range);
-
-        sql.Append(QuoteIdentifier(range.ColumnName))
-           .Append(" <@ int4range(@")
-           .Append(range.LowerParameterName)
-           .Append(", @")
-           .Append(range.UpperParameterName)
-           .Append(", '[]')");
     }
 
     /// <inheritdoc/>

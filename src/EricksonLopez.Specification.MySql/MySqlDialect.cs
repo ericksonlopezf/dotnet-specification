@@ -7,18 +7,18 @@ using EricksonLopez.Specification.Sql;
 namespace EricksonLopez.Specification.MySql;
 
 /// <summary>
-/// Renders <see cref="QueryModel"/> instances as MySQL- and MariaDB-compatible SQL.
+/// Renders <see cref="QueryModel"/> instances as MySQL-compatible SQL.
 /// </summary>
 /// <remarks>
 /// <para>
-/// Key MySQL/MariaDB-specific behaviors:
+/// Key MySQL-specific behaviors:
 /// </para>
 /// <list type="bullet">
 /// <item>Identifiers are quoted with backticks: <c>`table_name`</c></item>
 /// <item>Parameters use the named format: <c>@paramName</c></item>
-/// <item><c>LIMIT n OFFSET m</c> for pagination</item>
+/// <item><c>LIMIT n OFFSET m</c> for pagination (<c>LIMIT 18446744073709551615 OFFSET m</c> when <c>Take</c> is omitted)</item>
 /// <item><c>IN (@p_0, @p_1, ...)</c> for collection membership — parameters are expanded inline</item>
-/// <item><c>LIKE</c> string matching with <c>%</c> wildcards</item>
+/// <item><c>MATCH ... AGAINST(... IN NATURAL LANGUAGE MODE)</c> for full-text search</item>
 /// </list>
 /// </remarks>
 public sealed class MySqlDialect : SqlDialectBase
@@ -30,23 +30,23 @@ public sealed class MySqlDialect : SqlDialectBase
     public override string DialectName => "MySQL";
 
     /// <inheritdoc/>
-    /// <exception cref="ArgumentException"><paramref name="identifier"/> is <see langword="null"/> or whitespace</exception>
+    protected override string LikeEscapeClause => " ESCAPE '\\\\'";
+
+    /// <inheritdoc/>
+    /// <exception cref="ArgumentException"><paramref name="identifier"/> is <see langword="null"/>, whitespace, or contains NUL characters.</exception>
     public override string QuoteIdentifier(string identifier)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(identifier);
-        // Stryker disable once String : Quoting empty identifier is rejected by ThrowIfNullOrWhiteSpace
+        RejectNullCharacters(identifier, nameof(identifier));
         return $"`{identifier.Replace("`", "``", StringComparison.Ordinal)}`";
     }
 
     /// <inheritdoc/>
-    /// <exception cref="ArgumentNullException"><paramref name="sql"/>, <paramref name="model"/>, or <paramref name="parameters"/> is <see langword="null"/></exception>
+    /// <exception cref="ArgumentNullException"><paramref name="sql"/>, <paramref name="model"/>, or <paramref name="parameters"/> is <see langword="null"/>.</exception>
     protected override void RenderPagination(StringBuilder sql, QueryModel model, Dictionary<string, object?> parameters)
     {
-        // Stryker disable once Statement : Defensive null guard
         ArgumentNullException.ThrowIfNull(sql);
-        // Stryker disable once Statement : Defensive null guard
         ArgumentNullException.ThrowIfNull(model);
-        // Stryker disable once Statement : Defensive null guard
         ArgumentNullException.ThrowIfNull(parameters);
 
         if (model.Take.HasValue)
@@ -66,19 +66,19 @@ public sealed class MySqlDialect : SqlDialectBase
             {
                 sql.Append(" OFFSET @_skip");
             }
+
             parameters["_skip"] = model.Skip.Value;
         }
     }
 
     /// <inheritdoc/>
-    /// <exception cref="ArgumentNullException"><paramref name="sql"/> or <paramref name="fullText"/> is <see langword="null"/></exception>
+    /// <exception cref="ArgumentNullException"><paramref name="sql"/> or <paramref name="fullText"/> is <see langword="null"/>.</exception>
     protected override void RenderFullTextPredicate(StringBuilder sql, FullTextPredicateNode fullText)
     {
-        // Stryker disable once Statement : Defensive null guard
         ArgumentNullException.ThrowIfNull(sql);
-        // Stryker disable once Statement : Defensive null guard
         ArgumentNullException.ThrowIfNull(fullText);
 
+        RejectNullCharacters(fullText.ColumnName, nameof(fullText));
         sql.Append("MATCH(").Append(QuoteIdentifier(fullText.ColumnName)).Append(") AGAINST(@").Append(fullText.ParameterName).Append(" IN NATURAL LANGUAGE MODE)");
     }
 }

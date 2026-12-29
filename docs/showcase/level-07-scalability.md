@@ -2,77 +2,41 @@
 
 ## Overview
 
-Level 7 exposes the internal performance engine that powers the library's AOT-safe, high-throughput expression evaluation.
+Level 7 demonstrates the public expression composition, caching, interpretation, and OpenTelemetry observability APIs.
 
-## Engine Components
+## Core Engine Capabilities
 
-### ExpressionHasher
-Computes structural hash of expression trees. Two syntactically identical expressions produce the same hash regardless of parameter names.
+### `ExpressionComposer`
+Composes predicate expressions via single-pass parameter rebinding without `Expression.Invoke`, and builds balanced $O(\log_2 N)$ trees for bulk spans:
 
-`csharp
-int hash = ExpressionHasher.ComputeHash(expr);
-`
-
-### ExpressionSimplifier
-Performs constant folding: 	rue && x → x, alse || x → x, NOT(NOT(x)) → x.
-
-`csharp
-var simplified = ExpressionSimplifier.Simplify(expr);
-// or: var simplified = ExpressionSimplifier.Default.Visit(expr);
-`
-
-### ExpressionCompilationCache
-Caches compiled IL delegates by expression structural equality. **JIT only** ([RequiresDynamicCode]).
-
-`csharp
-var compiled = ExpressionCompilationCache.GetOrCompile(expr);
-int cached = ExpressionCompilationCache.CachedCount;
-`
-
-### ExpressionInterpreter
-AOT-safe evaluator. Walks expression tree at runtime without IL emit.
-
-`csharp
-bool result = ExpressionInterpreter.Evaluate(expr, candidate);
-`
-
-### ExpressionComposer
-Compose expressions without Expression.Invoke (avoids nested parameter issues):
-
-`csharp
+```csharp
 var and = ExpressionComposer.And(expr1, expr2);
 var or = ExpressionComposer.Or(expr1, expr2);
 var not = ExpressionComposer.Not(expr1);
-var andAll = ExpressionComposer.AndAll<T>(predicates.AsSpan());
-var orAny = ExpressionComposer.OrAny<T>(predicates.AsSpan());
-`
+var andAll = ExpressionComposer.AndAll<Customer>(predicates.AsSpan());
+var orAny = ExpressionComposer.OrAny<Customer>(predicates.AsSpan());
+```
 
-### ExpressionEqualityComparer
-Structural equality ignoring parameter names:
+### `ExpressionCompilationCache` (JIT) & `ExpressionInterpreter` (Native AOT)
+`ExpressionCompilationCache` caches compiled delegates using lexical De Bruijn structural equality and closure constant extraction (`Capacity` default `512`). `ExpressionInterpreter` evaluates expression trees in memory without runtime IL generation:
 
-`csharp
-bool equal = ExpressionEqualityComparer.Default.Equals(expr1, expr2);
-`
+```csharp
+var compiled = ExpressionCompilationCache.GetOrCompile(expr);
+bool interpreted = ExpressionInterpreter.Evaluate(expr, candidate);
+```
 
-### ExpressionDebugFormatter
-Human-readable expression formatting:
+### `QueryPlanCache` (SQL Translation)
+Caches translated SQL filter ASTs in a thread-safe bounded LRU cache (`Capacity` default `512`), keyed by expression parameter-shape, table name, and `IColumnNameResolver`:
 
-`csharp
-string formatted = ExpressionDebugFormatter.Format(expr);
-`
+```csharp
+int cachedPlans = QueryPlanCache.Count;
+```
 
-### SpecificationDiagnostics (OpenTelemetry)
+### `SpecificationDiagnostics` (OpenTelemetry)
 
-`csharp
-// Activity Source for distributed tracing
-using var activity = SpecificationDiagnostics.ActivitySource.StartActivity("MyOp");
-activity?.SetTag("specification.hash", hash);
-
-// Meters for metrics
-// specification.created, specification.evaluated, specification.composed,
-// specification.compiled, specification.expression.cache.hits,
-// specification.expression.cache.misses, specification.sql.translations
-`
+```csharp
+using var activity = SpecificationDiagnostics.ActivitySource.StartActivity("EvaluateOrderRules");
+```
 
 ## Running Example
 

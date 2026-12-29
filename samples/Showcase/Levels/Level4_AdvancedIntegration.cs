@@ -1,7 +1,7 @@
 // Copyright © Erickson Lopez. MIT License.
 using System;
 using System.Linq;
-using System.Threading;
+using System.Text.Json;
 using System.Threading.Tasks;
 using EricksonLopez.Specification.MariaDb;
 using EricksonLopez.Specification.MsSql;
@@ -9,6 +9,7 @@ using EricksonLopez.Specification.MySql;
 using EricksonLopez.Specification.Oracle;
 using EricksonLopez.Specification.PostgreSql;
 using EricksonLopez.Specification.Showcase.Domain;
+using EricksonLopez.Specification.Showcase.Support;
 using EricksonLopez.Specification.Sql;
 using EricksonLopez.Specification.Sqlite;
 using Microsoft.Extensions.Logging;
@@ -27,7 +28,10 @@ public sealed class Level4_AdvancedIntegration : ILevel
     private readonly ILogger<Level4_AdvancedIntegration> _logger;
 
     /// <inheritdoc/>
-    public string Name => "Level 4 — Advanced Integration";
+    public int LevelNumber => 4;
+
+    /// <inheritdoc/>
+    public string Title => "Level 04 — SQL AST, Compile-Time Tooling & Dialects";
 
     /// <inheritdoc/>
     public string Description => "Specification-to-SQL translation via QuerySpecTranslator + ISqlDialect across native database dialects.";
@@ -35,20 +39,18 @@ public sealed class Level4_AdvancedIntegration : ILevel
     /// <summary>
     /// Initializes a new instance of the level.
     /// </summary>
-    /// <param name="logger">The logger used for output.</param>
+    /// <param name="logger">The logger for diagnostic output.</param>
     public Level4_AdvancedIntegration(ILogger<Level4_AdvancedIntegration> logger)
     {
         _logger = logger;
     }
 
     /// <inheritdoc/>
-    public Task ExecuteAsync()
+    public Task RunAsync()
     {
-        _logger.LogInformation("--- {Name} ---", Name);
+        _logger.LogInformation("--- {Title} ---", Title);
 
-        // ─────────────────────────────────────────────────────────────────
         // 1. Build a rich QuerySpec<T> with filters, ordering, and pagination
-        // ─────────────────────────────────────────────────────────────────
         var activeSpec = new ActiveCustomerSpecification();
         var vipSpec = new VipCustomerSpecification(minimumPurchases: 10);
 
@@ -59,14 +61,12 @@ public sealed class Level4_AdvancedIntegration : ILevel
             .ThenBy(c => c.Name)
             .Page(page: 1, pageSize: 20);
 
-        // ─────────────────────────────────────────────────────────────────
         // 2. QuerySpecTranslator<T> — converts expression tree into database-agnostic QueryModel
         //    • tableName: SQL table name.
         //    • columnNameResolver: name resolution strategy.
         //      SnakeCaseColumnNameResolver.Default (default):
         //         IsActive → is_active
         //         TotalPurchases → total_purchases
-        // ─────────────────────────────────────────────────────────────────
         var translator = new QuerySpecTranslator<Customer>(
             tableName: "customers",
             columnNameResolver: SnakeCaseColumnNameResolver.Default);
@@ -80,10 +80,8 @@ public sealed class Level4_AdvancedIntegration : ILevel
             queryModel.Skip,
             queryModel.Take);
 
-        // ─────────────────────────────────────────────────────────────────
         // 3. ISqlDialect — renders QueryModel into engine-specific SQL.
         //    PostgreSQL: double-quoted identifiers, @ parameters, LIMIT/OFFSET
-        // ─────────────────────────────────────────────────────────────────
         var pgDialect = PostgreSqlDialect.Default;
         var pgQuery = pgDialect.Render(queryModel);
 
@@ -93,27 +91,21 @@ public sealed class Level4_AdvancedIntegration : ILevel
         foreach (var p in pgQuery.Parameters)
             _logger.LogInformation("   @{K} = {V}", p.Key, p.Value);
 
-        // ─────────────────────────────────────────────────────────────────
         // 4. MsSqlDialect — SQL Server: bracketed identifiers [], TOP N, OFFSET/FETCH
-        // ─────────────────────────────────────────────────────────────────
         var mssqlDialect = MsSqlDialect.Default;
         var mssqlQuery = mssqlDialect.Render(queryModel);
 
         _logger.LogInformation("[SQL Server] Dialect: {D}", mssqlDialect.DialectName);
         _logger.LogInformation("[SQL Server] SQL:\n{Sql}", mssqlQuery.Sql);
 
-        // ─────────────────────────────────────────────────────────────────
         // 5. SqliteDialect — SQLite: double-quoted identifiers, @ parameters, LIMIT/OFFSET
-        // ─────────────────────────────────────────────────────────────────
         var sqliteDialect = SqliteDialect.Default;
         var sqliteQuery = sqliteDialect.Render(queryModel);
 
         _logger.LogInformation("[SQLite] Dialect: {D}", sqliteDialect.DialectName);
         _logger.LogInformation("[SQLite] SQL:\n{Sql}", sqliteQuery.Sql);
 
-        // ─────────────────────────────────────────────────────────────────
         // 6. MySqlDialect & MariaDbDialect — MySQL & MariaDB: backticks, @params, LIMIT/OFFSET
-        // ─────────────────────────────────────────────────────────────────
         var mysqlDialect = MySqlDialect.Default;
         var mysqlQuery = mysqlDialect.Render(queryModel);
         var mariadbDialect = MariaDbDialect.Default;
@@ -124,18 +116,14 @@ public sealed class Level4_AdvancedIntegration : ILevel
         _logger.LogInformation("[MariaDB] Dialect: {D}", mariadbDialect.DialectName);
         _logger.LogInformation("[MariaDB] SQL:\n{Sql}", mariadbQuery.Sql);
 
-        // ─────────────────────────────────────────────────────────────────
         // 7. OracleDialect — Oracle Database: double quotes, :params, OFFSET/FETCH
-        // ─────────────────────────────────────────────────────────────────
         var oracleDialect = OracleDialect.Default;
         var oracleQuery = oracleDialect.Render(queryModel);
 
         _logger.LogInformation("[Oracle] Dialect: {D}", oracleDialect.DialectName);
         _logger.LogInformation("[Oracle] SQL:\n{Sql}", oracleQuery.Sql);
 
-        // ─────────────────────────────────────────────────────────────────
         // 8. PostgreSqlDialect with ILIKE (case-insensitive LIKE)
-        // ─────────────────────────────────────────────────────────────────
         var pgILikeDialect = new PostgreSqlDialect(useCaseInsensitiveLike: true);
 
         var searchSpec = QuerySpec<Customer>.Empty
@@ -146,9 +134,7 @@ public sealed class Level4_AdvancedIntegration : ILevel
 
         _logger.LogInformation("[PostgreSQL ILIKE] SQL: {Sql}", pgIlikeQuery.Sql);
 
-        // ─────────────────────────────────────────────────────────────────
         // 9. VerbatimColumnNameResolver — for columns exactly matching C# property names
-        // ─────────────────────────────────────────────────────────────────
         var verbatimTranslator = new QuerySpecTranslator<Customer>(
             tableName: "Customers",
             columnNameResolver: VerbatimColumnNameResolver.Default);
@@ -159,9 +145,7 @@ public sealed class Level4_AdvancedIntegration : ILevel
         var verbatimQuery = pgDialect.Render(verbatimModel);
         _logger.LogInformation("[VerbatimResolver] SQL: {Sql}", verbatimQuery.Sql);
 
-        // ─────────────────────────────────────────────────────────────────
         // 10. ISqlDialect.QuoteIdentifier — identifier quoting helper
-        // ─────────────────────────────────────────────────────────────────
         _logger.LogInformation("[QuoteIdentifier] PG: {P}  MSSQL: {M}  SQLite: {S}  MySQL: {My}  MariaDB: {Ma}  Oracle: {O}",
             pgDialect.QuoteIdentifier("my_table"),
             mssqlDialect.QuoteIdentifier("my_table"),
@@ -170,13 +154,11 @@ public sealed class Level4_AdvancedIntegration : ILevel
             mariadbDialect.QuoteIdentifier("my_table"),
             oracleDialect.QuoteIdentifier("my_table"));
 
-        // ─────────────────────────────────────────────────────────────────
         // 11. SqlBinaryOperator and AST Nodes
         //     QueryModel contains abstract syntax tree nodes:
         //     BinaryPredicateNode, InPredicateNode, BetweenPredicateNode,
         //     FullTextPredicateNode, RangePredicateNode, AndPredicateNode,
         //     OrPredicateNode, NotPredicateNode, SqlOrderNode, SqlParameter.
-        // ─────────────────────────────────────────────────────────────────
         _logger.LogInformation("[SqlBinaryOperator] Values: {Vals}",
             string.Join(", ", Enum.GetNames<SqlBinaryOperator>()));
 
@@ -202,9 +184,7 @@ public sealed class Level4_AdvancedIntegration : ILevel
         _logger.LogInformation("[SqlOrderNode] Column: {C}  Direction: {D}", orderNode.ColumnName, orderNode.Direction);
         _logger.LogInformation("[SqlParameter] Name: {N}  Value: {V}", paramNode.Name, paramNode.Value);
 
-        // ─────────────────────────────────────────────────────────────────
         // 12. QueryPlanCache — Bounded LRU Cache for query plans
-        // ─────────────────────────────────────────────────────────────────
         int initialCacheCount = QueryPlanCache.Count;
         _logger.LogInformation("[QueryPlanCache] Capacity: {Cap}, Current entries: {Cnt}",
             QueryPlanCache.Capacity, initialCacheCount);
@@ -219,9 +199,7 @@ public sealed class Level4_AdvancedIntegration : ILevel
 
         _logger.LogInformation("[QueryPlanCache.Clear] Available API: QueryPlanCache.Clear() clears all cached query plans.");
 
-        // ─────────────────────────────────────────────────────────────────
         // 13. SqlQueryType enum — query type generated by dialect
-        // ─────────────────────────────────────────────────────────────────
         _logger.LogInformation("[SqlQueryType] Values: {Vals}",
             string.Join(", ", Enum.GetNames<SqlQueryType>()));
 
@@ -235,17 +213,29 @@ public sealed class Level4_AdvancedIntegration : ILevel
         var existsQuery = pgDialect.Render(existsModel);
         _logger.LogInformation("[SqlQueryType.Exists] SQL: {Sql}", existsQuery.Sql);
 
-        // ─────────────────────────────────────────────────────────────────
         // 14. QueryModel.TableAlias — table alias in generated SQL
-        // ─────────────────────────────────────────────────────────────────
         var aliasedModel = queryModel with { TableAlias = "c" };
         var aliasedQuery = pgDialect.Render(aliasedModel);
         _logger.LogInformation("[QueryModel.TableAlias] SQL with alias: {Sql}", aliasedQuery.Sql);
 
-        // ─────────────────────────────────────────────────────────────────
-        // 15. Dapper integration overview (QuerySpecDapperExtensions)
-        // ─────────────────────────────────────────────────────────────────
-        _logger.LogInformation("[Dapper] API: QueryAsync / QueryFirstOrDefaultAsync / CountAsync / AnyAsync");
+        // 15. Compile-Time Source Generators ([Spec], [SpecColumnResolver])
+        //     and Roslyn Analyzers (SPEC001-SPEC013, SPEC100)
+        var genSpec = new CustomerOrderableSpec();
+        var genQuery = genSpec.ToQuerySpec()
+            .OrderByDescending(CustomerOrderableSpec.OrderByTotalPurchases)
+            .ThenBy(CustomerOrderableSpec.OrderByName)
+            .Take(10);
+
+        var genTranslator = new QuerySpecTranslator<Customer>(
+            tableName: "customers",
+            columnNameResolver: CustomerSnakeCaseResolver.Instance,
+            schemaName: "sales");
+
+        SqlQuery genSql = pgDialect.Render(genTranslator.Translate(genQuery));
+        SqlQuerySnapshot snapshot = new(pgDialect.DialectName, genSql.Sql, genSql.Parameters.Count, genQuery.Tag);
+        string snapshotJson = JsonSerializer.Serialize(snapshot, ShowcaseJsonContext.Default.SqlQuerySnapshot);
+        _logger.LogInformation("[Generators + Schema] SQL: {Sql} | Snapshot: {Json}", genSql.Sql, snapshotJson);
+        _logger.LogInformation("[Analyzers] SPEC001-SPEC013 and generator SPEC100 active at compile time via OutputItemType=Analyzer.");
 
         return Task.CompletedTask;
     }

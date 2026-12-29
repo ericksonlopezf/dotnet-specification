@@ -1,54 +1,32 @@
 # EricksonLopez.Specification — Enterprise Cookbook
 
-Practical, copy-paste-ready recipes for every production scenario across Domain-Driven Design (DDD), Entity Framework Core, Dapper SQL translation, NativeAOT, Source Generation, and OpenTelemetry observability.
+Practical, production-grade recipes grounded exclusively in the verified public API surface (`docs/showcase/api-inventory.md`), covering Domain-Driven Design (DDD), Entity Framework Core, Dapper, Native AOT ADO.NET, Source Generation, MongoDB, and `EricksonLopez.Result`.
 
 ---
 
-## Table of Contents
+## Recipe 1: Define a Reusable Sealed Domain Specification
 
-1. [Recipe 1: Define a Reusable Domain Specification](#recipe-1-define-a-reusable-domain-specification)
-2. [Recipe 2: Compose Specifications (AND / OR / NOT)](#recipe-2-compose-specifications-and--or--not)
-3. [Recipe 3: Bulk Composition (Spec.All / Spec.Any)](#recipe-3-bulk-composition-specall--specany)
-4. [Recipe 4: Inline Specifications with Spec.For<T>](#recipe-4-inline-specifications-with-specfort)
-5. [Recipe 5: Multi-Column Search (Spec.Search)](#recipe-5-multi-column-search-specsearch)
-6. [Recipe 6: Inclusive Range Filtering (Spec.Between)](#recipe-6-inclusive-range-filtering-specbetween)
-7. [Recipe 7: Full-Text Search Filtering (Spec.FullText)](#recipe-7-full-text-search-filtering-specfulltext)
-8. [Recipe 8: Immutable Query Specification (QuerySpec<T>)](#recipe-8-immutable-query-specification-queryspect)
-9. [Recipe 9: Keyset / Cursor Pagination](#recipe-9-keyset--cursor-pagination)
-10. [Recipe 10: Multi-Column Search with QuerySpec](#recipe-10-multi-column-search-with-queryspec)
-11. [Recipe 11: Diagnostic Query Tagging (TagWith)](#recipe-11-diagnostic-query-tagging-tagwith)
-12. [Recipe 12: Projected Queries (QuerySpec<T, TResult>)](#recipe-12-projected-queries-queryspect-tresult)
-13. [Recipe 13: Execute QuerySpec on EF Core (IQueryable.Apply)](#recipe-13-execute-queryspec-on-ef-core-iqueryableapply)
-14. [Recipe 14: EF Core Query Hints (AsSplitQuery & IgnoreAutoIncludes)](#recipe-14-ef-core-query-hints-assplitquery--ignoreautoincludes)
-15. [Recipe 15: Generic EF Core Read Repository & GetByIdAsync](#recipe-15-generic-ef-core-read-repository--getbyidasync)
-16. [Recipe 16: Custom ISpecificationEvaluator for EF Core](#recipe-16-custom-ispecificationevaluator-for-ef-core)
-17. [Recipe 17: Dependency Injection Registration](#recipe-17-dependency-injection-registration)
-18. [Recipe 18: Dapper SQL Translation (PostgreSQL)](#recipe-18-dapper-sql-translation-postgresql)
-19. [Recipe 19: Dapper SQL Translation (Microsoft SQL Server)](#recipe-19-dapper-sql-translation-microsoft-sql-server)
-20. [Recipe 20: Dapper SQL Translation (MySQL / MariaDB)](#recipe-20-dapper-sql-translation-mysql--mariadb)
-21. [Recipe 21: Dapper SQL Translation (SQLite)](#recipe-21-dapper-sql-translation-sqlite)
-22. [Recipe 22: Dapper SQL Translation (Oracle)](#recipe-22-dapper-sql-translation-oracle)
-23. [Recipe 23: Compile-Time Column Resolution ([SpecColumnResolver])](#recipe-23-compile-time-column-resolution-speccolumnresolver)
-24. [Recipe 24: Strongly-Typed Ordering Helpers with Source Generator ([Spec])](#recipe-24-strongly-typed-ordering-helpers-with-source-generator-spec)
-25. [Recipe 25: High-Throughput In-Memory Evaluation with Bounded LRU Cache](#recipe-25-high-throughput-in-memory-evaluation-with-bounded-lru-cache)
-26. [Recipe 26: 100% NativeAOT & Dapper.AOT Configuration](#recipe-26-100-nativeaot--dapperaot-configuration)
-27. [Recipe 27: OpenTelemetry Metrics & Diagnostic Tracing](#recipe-27-opentelemetry-metrics--diagnostic-tracing)
-28. [Recipe 28: Functional Result Pattern (ReadRepositoryResultExtensions)](#recipe-28-functional-result-pattern-readrepositoryresultextensions)
-29. [Recipe 29: Fluent MongoDB Querying (MongoSpecificationEvaluator)](#recipe-29-fluent-mongodb-querying-mongospecificationevaluator)
+### Problem
+Business rules (such as active-customer eligibility or credit thresholds) are frequently duplicated across services, EF Core queries, and validation checks, making them impossible to unit-test in isolation without database mocks.
 
----
+### Solution
+Encapsulate each rule in a `sealed` subclass of `Specification<T>` inside the Domain layer, implementing `BuildExpression()` with pure predicate logic and zero ORM dependencies.
 
-## Recipe 1: Define a Reusable Domain Specification
-
-**Problem**: Encapsulate a core business rule in the domain layer without ORM or infrastructure dependencies.
-
+### Complete Code
 ```csharp
-// Domain layer — zero infrastructure dependencies
-public sealed class ActivePremiumCustomer : Specification<Customer>
+using System;
+using System.Linq.Expressions;
+using EricksonLopez.Specification;
+
+namespace Enterprise.Domain.Customers;
+
+public sealed record Customer(Guid Id, string Name, bool IsActive, decimal TotalPurchases, DateTime? DeletedAt);
+
+public sealed class ActivePremiumCustomerSpec : Specification<Customer>
 {
     private readonly decimal _minimumPurchases;
 
-    public ActivePremiumCustomer(decimal minimumPurchases = 1_000m)
+    public ActivePremiumCustomerSpec(decimal minimumPurchases = 1_000m)
     {
         _minimumPurchases = minimumPurchases;
     }
@@ -57,551 +35,536 @@ public sealed class ActivePremiumCustomer : Specification<Customer>
         => c => c.IsActive && c.TotalPurchases >= _minimumPurchases && c.DeletedAt == null;
 }
 
-// In-memory evaluation (NativeAOT-safe, zero IL generation)
-var spec = new ActivePremiumCustomer(minimumPurchases: 500m);
-bool isEligible = spec.IsSatisfiedBy(new Customer { IsActive = true, TotalPurchases = 750m });
-```
-
-> **Architectural Rule**: Always seal concrete specifications (`SPEC001` analyzer rule).
-
----
-
-## Recipe 2: Compose Specifications (AND / OR / NOT)
-
-**Problem**: Dynamically combine multiple business rules while preserving clean expression trees for LINQ and SQL translators.
-
-```csharp
-var active = new ActiveCustomer();
-var premium = new PremiumTier(minimumPurchases: 1_000m);
-var notDeleted = Spec.For<Customer>(c => c.DeletedAt == null);
-
-// AND composition — parameter rewriting, no Expression.Invoke
-var vipAndActive = active.And(premium).And(notDeleted);
-
-// OR composition
-var promoEligible = active.Or(premium);
-
-// NOT composition
-var inactiveCustomer = active.Not();
-
-// Direct translation to SQL / LINQ
-var results = dbContext.Customers.Where(vipAndActive.ToExpression()).ToList();
-```
-
----
-
-## Recipe 3: Bulk Composition (Spec.All / Spec.Any)
-
-**Problem**: Combine a dynamic collection of specifications using balanced expression trees without deep nesting.
-
-```csharp
-var filters = new List<Specification<Customer>>
+public static class QuickCheck
 {
-    new ActiveCustomer(),
-    new CountryCustomer("US"),
-    new MinimumCreditLimit(500m)
-};
-
-// Composes all with AND (returns Spec.True<T>() if list is empty)
-Specification<Customer> combinedAnd = Spec.All(filters.ToArray());
-
-// Composes all with OR (returns Spec.False<T>() if list is empty)
-Specification<Customer> combinedOr = Spec.Any(filters.ToArray());
+    public static bool Evaluate(Customer candidate)
+    {
+        var spec = new ActivePremiumCustomerSpec(minimumPurchases: 500m);
+        return spec.IsSatisfiedBy(candidate);
+    }
+}
 ```
+
+### Explanation
+`Specification<T>` lazily builds and caches `BuildExpression()` via a thread-safe `Lazy<Expression<Func<T, bool>>>`. Calling `IsSatisfiedBy(candidate)` validates that reference candidates are non-null, evaluates via the cached compiled delegate on JIT runtimes, or falls back transparently to `ExpressionInterpreter` under Native AOT.
+
+### Best Practices
+- Always declare concrete specifications `sealed` (`SPEC001`) and capture constructor parameters in `private readonly` fields (`SPEC002`) so instances remain immutable and safely shareable as DI Singletons.
+
+### Common Pitfalls
+- Injecting `DbContext` or repository interfaces into a specification constructor (`SPEC008`) breaks in-memory evaluation and violates Clean Architecture dependency rules.
 
 ---
 
-## Recipe 4: Inline Specifications with Spec.For<T>
+## Recipe 2: Compose Domain Specifications Without `Expression.Invoke`
 
-**Problem**: Create an ad-hoc specification without declaring a dedicated class.
+### Problem
+Combining dynamic predicates with `Expression.Invoke` causes runtime translation failures in Entity Framework Core, LINQ providers, and SQL translators.
 
+### Solution
+Use `Specification<T>` composition methods (`And`, `Or`, `Not`) or C# operators (`&`, `|`, `!`, `&&`, `||`), which rewrite lambda parameters in a single pass via `ParameterReplacer`.
+
+### Complete Code
 ```csharp
-var highValueSpec = Spec.For<Customer>(c => c.TotalPurchases > 10_000m);
+using System;
+using System.Linq;
+using EricksonLopez.Specification;
 
-// Compose inline specs directly with domain specifications
-var qualifiedSpec = new ActiveCustomer().And(highValueSpec);
+namespace Enterprise.Application.Customers;
 
-bool qualifies = qualifiedSpec.IsSatisfiedBy(customer);
+public sealed record Customer(bool IsActive, decimal TotalPurchases, DateTime? DeletedAt);
+
+public static class CompositionDemo
+{
+    public static bool EvaluateRules(Customer candidate, IQueryable<Customer> queryable)
+    {
+        var active = Spec.For<Customer>(c => c.IsActive);
+        var premium = Spec.For<Customer>(c => c.TotalPurchases >= 1_000m);
+        var notDeleted = Spec.For<Customer>(c => c.DeletedAt == null);
+
+        Specification<Customer> eligible = active.And(premium).And(notDeleted);
+        Specification<Customer> promoOrActive = active | premium;
+        Specification<Customer> inactive = !active;
+
+        bool inMemory = eligible.IsSatisfiedBy(candidate) && !inactive.IsSatisfiedBy(candidate);
+        int dbCount = queryable.Count(promoOrActive.ToExpression());
+        return inMemory && dbCount >= 0;
+    }
+}
 ```
+
+### Explanation
+`And`, `Or`, and `Not` produce `CompositeSpecification<T>` / `NegatedSpecification<T>` nodes that enforce `ExpressionComposer.MaxDepth = 64` and rewrite parameters onto a shared `ParameterExpression`, yielding clean provider-translatable expression trees.
+
+### Best Practices
+- Always parenthesize mixed `&` and `|` expressions (e.g., `active & (vip | highCredit)`) because `&` binds tighter than `|` (`SPEC013`).
+- Never use a `Specification<T>` directly in `if (spec)` (`SPEC012`); always call `spec.IsSatisfiedBy(entity)`.
+
+### Common Pitfalls
+- Chaining more than 64 sequential `.And(...)` calls in a loop triggers `InvalidOperationException`; use `Spec.All(...)` or `Spec.Any(...)` for dynamic collections instead.
 
 ---
 
-## Recipe 5: Multi-Column Search (Spec.Search)
+## Recipe 3: Bulk Dynamic Composition with `Spec.All` and `Spec.Any`
 
-**Problem**: Search for a substring across multiple string properties using logical OR.
+### Problem
+Building variable-length filter pipelines with sequential `.And()` or `.Or()` chains produces unbalanced linear AST trees that risk exceeding depth ceilings.
 
+### Solution
+Use `Spec.All` and `Spec.Any` (accepting `params Specification<T>[]` or `IEnumerable<Specification<T>>`), which construct balanced $O(\log_2 N)$ binary expression trees via `ExpressionComposer.AndAll` / `OrAny`.
+
+### Complete Code
 ```csharp
-// Multi-column search specification
-var searchSpec = Spec.Search<Customer>(
-    searchPhrase: "Acme",
-    c => c.Name,
-    c => c.Description,
-    c => c.ContactEmail
-);
+using System.Collections.Generic;
+using EricksonLopez.Specification;
 
-// Evaluates in-memory or in database queries
-bool matches = searchSpec.IsSatisfiedBy(customer);
+namespace Enterprise.Application.Filtering;
+
+public sealed record Customer(bool IsActive, string CountryCode, decimal CreditLimit);
+
+public static class DynamicRuleBuilder
+{
+    public static Specification<Customer> BuildFilter(bool requireActive, string? country, decimal? minCredit)
+    {
+        var rules = new List<Specification<Customer>>();
+
+        if (requireActive)
+        {
+            rules.Add(Spec.For<Customer>(c => c.IsActive));
+        }
+
+        if (!string.IsNullOrWhiteSpace(country))
+        {
+            rules.Add(Spec.For<Customer>(c => c.CountryCode == country));
+        }
+
+        if (minCredit.HasValue)
+        {
+            decimal limit = minCredit.Value;
+            rules.Add(Spec.For<Customer>(c => c.CreditLimit >= limit));
+        }
+
+        return Spec.All(rules);
+    }
+}
 ```
+
+### Explanation
+`Spec.All` returns `Spec.True<T>()` when empty and the single element directly when length is `1`; for multiple rules, `ExpressionComposer.AndAll` deduplicates adjacent identical expressions and builds a balanced tree. `Spec.Any` mirrors this behavior using `Spec.False<T>()` as the empty identity.
+
+### Best Practices
+- Prefer `Spec.All(IEnumerable<Specification<T>>)` over manual `Aggregate((a, b) => a.And(b))` loops whenever filter count varies at runtime.
+
+### Common Pitfalls
+- Passing a collection containing a `null` element throws `ArgumentException` synchronously at construction.
 
 ---
 
-## Recipe 6: Inclusive Range Filtering (Spec.Between)
+## Recipe 4: Multi-Column Search, Inclusive Ranges, and Full-Text Filtering
 
-**Problem**: Filter records within an inclusive upper and lower range.
+### Problem
+Searching across optional nullable strings and validating inclusive range bounds frequently suffer from `NullReferenceException` in memory or inverted-bound bugs (`lower > upper`).
 
+### Solution
+Use `Spec.Search`, `Spec.Between` (for both non-nullable and nullable struct properties), and `Spec.FullText` / `Spec.MatchesFullText`.
+
+### Complete Code
 ```csharp
-// Strongly-typed range specification
-var creditRangeSpec = Spec.Between<Customer, decimal>(
-    c => c.CreditLimit,
-    lower: 1_000m,
-    upper: 5_000m
-);
+using System;
+using EricksonLopez.Specification;
 
-// Works with any IComparable<TProperty> (dates, numbers, timestamps)
-var dateRangeSpec = Spec.Between<Order, DateTime>(
-    o => o.CreatedAt,
-    lower: DateTime.UtcNow.AddDays(-30),
-    upper: DateTime.UtcNow
-);
+namespace Enterprise.Domain.Catalog;
+
+public sealed record Product(string Name, string? Description, decimal Price, decimal? DiscountRate, DateTime CreatedAt);
+
+public static class ProductFilters
+{
+    public static Specification<Product> BuildCatalogFilter(string phrase, decimal minPrice, decimal maxPrice)
+    {
+        var keyword = Spec.Search<Product>(phrase, p => p.Name, p => p.Description);
+        var priceRange = Spec.Between<Product, decimal>(p => p.Price, minPrice, maxPrice);
+        var discountRange = Spec.Between<Product, decimal>(p => p.DiscountRate, 0.05m, 0.30m);
+        var fullText = Spec.FullText<Product>(p => p.Description, phrase);
+
+        return Spec.All(keyword, priceRange, discountRange, fullText);
+    }
+}
 ```
+
+### Explanation
+`Spec.Search` guards each string property with `prop != null && prop.Contains(phrase)` combined with logical OR. `Spec.Between` validates `lower <= upper` eagerly at construction (throwing `ArgumentException` on inverted bounds) and guards nullable structs with `prop != null`. `Spec.FullText` emits `FullTextExtensions.MatchesFullText` (`OrdinalIgnoreCase` in memory, `LIKE`/native full-text in SQL dialects and EF Core).
+
+### Best Practices
+- Use `Spec.Between` for nullable struct properties (`decimal?`, `DateTime?`) to guarantee SQL-consistent null rejection.
+
+### Common Pitfalls
+- Passing `lower > upper` to `Spec.Between` throws `ArgumentException` immediately; normalize user-supplied filter bounds before constructing the specification.
 
 ---
 
-## Recipe 7: Full-Text Search Filtering (Spec.FullText)
+## Recipe 5: Build Immutable Application Query Descriptors with `QuerySpec<T>`
 
-**Problem**: Match entities using provider-agnostic full-text search semantics.
+### Problem
+Coupling sorting, pagination, diagnostic tags, and DTO projection into domain `Specification<T>` classes pollutes domain logic with application-layer transport concerns.
 
+### Solution
+Keep domain predicates inside `Specification<T>` and compose filtering, ordering (`OrderBy`, `ThenBy`, `ResetOrderBy`, `ClearOrdering`), pagination (`Page`, `Skip`, `Take`), deduplication (`Distinct`), and projection (`QuerySpec<T, TResult>.Select`) in immutable `QuerySpec` records.
+
+### Complete Code
 ```csharp
-var ftsSpec = Spec.FullText<Product>(
-    p => p.Description,
-    searchPhrase: "ergonomic wireless keyboard"
-);
+using System;
+using EricksonLopez.Specification;
+
+namespace Enterprise.Application.Queries;
+
+public sealed record Customer(Guid Id, string Name, bool IsActive, decimal TotalPurchases);
+public sealed record CustomerSummaryDto(Guid Id, string Name, decimal TotalPurchases);
+
+public static class CustomerQueryFactory
+{
+    public static QuerySpec<Customer, CustomerSummaryDto> BuildTopActiveQuery(int page, int pageSize)
+    {
+        var activeSpec = Spec.For<Customer>(c => c.IsActive);
+
+        return QuerySpec<Customer, CustomerSummaryDto>.Empty
+            .Where(activeSpec)
+            .Where(c => c.TotalPurchases > 100m)
+            .OrderBy(c => c.Name)
+            .ResetOrderByDescending(c => c.TotalPurchases)
+            .ThenBy(c => c.Name)
+            .Page(page, pageSize)
+            .Distinct()
+            .TagWith("Handler:GetTopActiveCustomers")
+            .Select(c => new CustomerSummaryDto(c.Id, c.Name, c.TotalPurchases));
+    }
+}
 ```
+
+### Explanation
+`QuerySpec<T>` and `QuerySpec<T, TResult>` are `sealed record` types backed by `ImmutableArray<T>`. `OrderBy`/`ThenBy` append `OrderClause<T, TKey>` without value-type boxing, while `ResetOrderBy` / `ResetOrderByDescending` / `ClearOrdering` replace or clear prior ordering clauses cleanly.
+
+### Best Practices
+- Always attach `.TagWith("Handler:...")` and bounded `.Page(...)` / `.Take(...)` (`SPEC004`) on query descriptors exposed to API endpoints.
+
+### Common Pitfalls
+- Calling `.Page(0, 20)` throws `ArgumentOutOfRangeException` because `Page` is strictly 1-based.
 
 ---
 
-## Recipe 8: Immutable Query Specification (QuerySpec<T>)
+## Recipe 6: Deterministic Keyset / Cursor Pagination (`SeekAfter` & `SeekBefore`)
 
-**Problem**: Define filtering, ordering, pagination, and uniqueness in an immutable descriptor.
+### Problem
+Offset pagination (`OFFSET 100000`) forces relational and document engines to scan and discard large index prefixes, degrading latency linearly with page depth.
 
+### Solution
+Use `SeekAfter` and `SeekBefore` (or `WithCursor`) on a deterministic, indexed sort key to execute $O(1)$ keyset seek queries across LINQ, SQL dialects, and MongoDB.
+
+### Complete Code
 ```csharp
-var query = QuerySpec<Customer>.Empty
-    .Where(c => c.IsActive)
-    .Where(c => c.CountryCode == "US")
-    .OrderByDescending(c => c.TotalPurchases)
-    .ThenBy(c => c.Name)
-    .Page(page: 1, pageSize: 25)
-    .Distinct();
+using System;
+using EricksonLopez.Specification;
 
-// Convert domain specification into QuerySpec
-var spec = new ActivePremiumCustomer();
-QuerySpec<Customer> customerQuery = spec.ToQuerySpec()
-    .OrderBy(c => c.Name)
-    .Take(50);
+namespace Enterprise.Application.Orders;
+
+public sealed record Order(long Id, string Status, DateTime CreatedAt);
+
+public static class OrderKeysetQueries
+{
+    public static QuerySpec<Order> NextPage(long lastSeenId, int pageSize)
+        => QuerySpec<Order>.Empty
+            .Where(o => o.Status == "Completed")
+            .OrderByDescending(o => o.Id)
+            .SeekAfter(o => o.Id, cursorValue: lastSeenId, take: pageSize);
+
+    public static QuerySpec<Order> PreviousPage(long firstSeenId, int pageSize)
+        => QuerySpec<Order>.Empty
+            .Where(o => o.Status == "Completed")
+            .OrderBy(o => o.Id)
+            .SeekBefore(o => o.Id, cursorValue: firstSeenId, take: pageSize);
+}
 ```
+
+### Explanation
+`SeekAfter` and `SeekBefore` create a `CursorClause<T>`, set `TakeCount`, and clear any prior `SkipCount`. When `SeekBefore` pairs with an ascending `OrderBy` on the same key, `QuerySpecLinqExtensions`, `QuerySpecTranslator<T>`, and `MongoSpecificationEvaluator` flip the leading sort to descending to fetch the immediately preceding window deterministically.
+
+### Best Practices
+- Pair keyset cursors with unique or tie-broken monotonic keys (`Id` or `(CreatedAt, Id)`).
+
+### Common Pitfalls
+- Passing a non-`IComparable` key selector throws `NotSupportedException` at LINQ/Mongo translation time; passing `take < 1` throws `ArgumentOutOfRangeException`.
 
 ---
 
-## Recipe 9: Keyset / Cursor Pagination
+## Recipe 7: Entity Framework Core Integration (`UseSpecification`, `EfReadRepository`, & DI)
 
-**Problem**: Implement high-performance keyset pagination without slow `OFFSET` scans on large tables.
+### Problem
+Application services need clean `IReadRepository<T>` dependency injection, full-text SQL `LIKE` translation, and `AsNoTracking()` read queries without leaking `DbContext` into Application handlers.
 
+### Solution
+Configure `UseSpecification()` on `DbContextOptionsBuilder`, register repositories via `AddSpecificationEntityFramework<TDbContext>()` or `AddEfReadRepository<TDbContext, TEntity>()`, and query through `IReadRepository<T>` or `QuerySpecEfCoreExtensions.Apply`.
+
+### Complete Code
 ```csharp
-// Forward seek (Next Page)
-var nextPageQuery = QuerySpec<Order>.Empty
-    .Where(o => o.IsPaid)
-    .OrderByDescending(o => o.Id)
-    .SeekAfter(o => o.Id, cursorValue: 105420, take: 20);
-
-// Backward seek (Previous Page)
-var prevPageQuery = QuerySpec<Order>.Empty
-    .Where(o => o.IsPaid)
-    .OrderBy(o => o.Id)
-    .SeekBefore(o => o.Id, cursorValue: 105420, take: 20);
-```
-
----
-
-## Recipe 10: Multi-Column Search with QuerySpec
-
-**Problem**: Add search filters to a fluent QuerySpec chain.
-
-```csharp
-var query = QuerySpec<Customer>.Empty
-    .Where(c => c.IsActive)
-    .Search("Enterprise", c => c.Name, c => c.Industry)
-    .OrderBy(c => c.Name)
-    .Page(1, 20);
-```
-
----
-
-## Recipe 11: Diagnostic Query Tagging (TagWith)
-
-**Problem**: Tag generated database queries with diagnostic comments for distributed tracing, profiling, and APM tools.
-
-```csharp
-var query = QuerySpec<Customer>.Empty
-    .Where(c => c.IsActive)
-    .TagWith("TenantId:42;Handler:GetActiveCustomersQuery");
-
-// EF Core emits:
-// -- TenantId:42;Handler:GetActiveCustomersQuery
-// SELECT [c].[Id], [c].[Name] FROM [Customers] AS [c] WHERE [c].[IsActive] = 1
-```
-
----
-
-## Recipe 12: Projected Queries (QuerySpec<T, TResult>)
-
-**Problem**: Retrieve strongly-typed DTOs instead of full entity models.
-
-```csharp
-public sealed record CustomerSummaryDto(int Id, string Name, decimal TotalPurchases);
-
-var projectedQuery = QuerySpec<Customer, CustomerSummaryDto>.Empty
-    .Where(c => c.IsActive)
-    .OrderByDescending(c => c.TotalPurchases)
-    .Take(10)
-    .Select(c => new CustomerSummaryDto(c.Id, c.Name, c.TotalPurchases));
-
-// Execute via EF Core
-List<CustomerSummaryDto> dtos = await dbContext.Customers
-    .Apply(projectedQuery)
-    .ToListAsync();
-```
-
----
-
-## Recipe 13: Execute QuerySpec on EF Core (IQueryable.Apply)
-
-**Problem**: Apply a specification directly onto an EF Core `IQueryable<T>`.
-
-```csharp
-using EricksonLopez.Specification.Linq;
-
-// Applies criteria, order clauses, pagination, distinct, and tag
-IQueryable<Customer> queryable = dbContext.Customers.Apply(querySpec);
-
-var totalCount = await queryable.CountAsync();
-var pagedData = await queryable.ToListAsync();
-```
-
----
-
-## Recipe 14: EF Core Query Hints (AsSplitQuery & IgnoreAutoIncludes)
-
-**Problem**: Apply performance-sensitive query hints when evaluating specifications in EF Core.
-
-```csharp
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using EricksonLopez.Specification;
 using EricksonLopez.Specification.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 
-// Configures split query and disables navigation auto-loading
-IQueryable<Order> query = dbContext.Orders.Apply(
-    orderQuerySpec,
-    asSplitQuery: true,
-    ignoreAutoIncludes: true
-);
+namespace Enterprise.Infrastructure.EfCore;
 
-var orders = await query.ToListAsync();
-```
-
----
-
-## Recipe 15: Generic EF Core Read Repository & GetByIdAsync
-
-**Problem**: Implement clean architecture with `IReadRepository<T>` and primary-key lookups.
-
-```csharp
-// Inject IReadRepository<Customer>
-public class CustomerService
+public sealed class Customer
 {
-    private readonly IReadRepository<Customer> _repository;
+    public Guid Id { get; set; }
+    public string Name { get; set; } = string.Empty;
+    public bool IsActive { get; set; }
+}
 
-    public CustomerService(IReadRepository<Customer> repository)
+public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(options)
+{
+    public DbSet<Customer> Customers => Set<Customer>();
+}
+
+public static class EfSetup
+{
+    public static ServiceProvider Configure(string connectionString)
     {
-        _repository = repository;
+        var services = new ServiceCollection();
+        services.AddDbContext<AppDbContext>(options =>
+            options.UseSqlite(connectionString).UseSpecification());
+
+        services.AddSpecificationEntityFramework<AppDbContext>();
+        services.AddEfReadRepository<AppDbContext, Customer>();
+        return services.BuildServiceProvider();
     }
 
-    public async Task<Customer?> GetCustomerAsync(int id, CancellationToken ct = default)
+    public static async Task<IReadOnlyList<Customer>> QueryAsync(
+        IReadRepository<Customer> repository,
+        AppDbContext dbContext,
+        CancellationToken ct)
     {
-        return await _repository.GetByIdAsync(id, ct);
-    }
+        var spec = Spec.FullText<Customer>(c => c.Name, "Alice")
+            .ToQuerySpec()
+            .Take(20);
 
-    public async Task<IReadOnlyList<Customer>> GetActiveVipsAsync(CancellationToken ct = default)
-    {
-        var spec = new ActivePremiumCustomer().ToQuerySpec().OrderBy(c => c.Name);
-        return await _repository.ListAsync(spec, ct);
+        IReadOnlyList<Customer> viaRepo = await repository.ListAsync(spec, ct);
+        List<Customer> viaExtension = await dbContext.Customers
+            .Apply(spec, asSplitQuery: false, ignoreAutoIncludes: true)
+            .ToListAsync(ct);
+
+        return viaRepo.Count > 0 ? viaRepo : viaExtension;
     }
 }
 ```
 
----
+### Explanation
+`EfReadRepository<TDbContext, TEntity>` executes all reads with `AsNoTracking()`, strips pagination/ordering automatically in `CountAsync`/`AnyAsync`, and implements AOT-safe primary-key lookup in `GetByIdAsync`. `UseSpecification()` registers the EF Core relational translator for `Spec.FullText`.
 
-## Recipe 16: Custom ISpecificationEvaluator for EF Core
+### Best Practices
+- Use `AddEfReadRepository<TDbContext, TEntity>()` in multi-`DbContext` applications so each repository resolves its exact owning context.
 
-**Problem**: Intercept and customize specification evaluation in EF Core for tenant filtering or soft-deletes.
-
-```csharp
-public sealed class MultiTenantSpecificationEvaluator : ISpecificationEvaluator
-{
-    private readonly ITenantProvider _tenantProvider;
-
-    public MultiTenantSpecificationEvaluator(ITenantProvider tenantProvider)
-    {
-        _tenantProvider = tenantProvider;
-    }
-
-    public IQueryable<T> GetQuery<T>(IQueryable<T> source, QuerySpec<T> specification)
-    {
-        // Enforce tenant isolation before evaluating specification
-        var query = source.Apply(specification);
-        return query;
-    }
-
-    public IQueryable<TResult> GetQuery<T, TResult>(IQueryable<T> source, QuerySpec<T, TResult> specification)
-    {
-        return source.Apply(specification);
-    }
-}
-```
+### Common Pitfalls
+- Calling `GetByIdAsync` on entities with composite or shadow primary keys throws `NotSupportedException`; use `FirstOrDefaultAsync(QuerySpec<T>)` for composite keys.
 
 ---
 
-## Recipe 17: Dependency Injection Registration
+## Recipe 8: Multi-Dialect SQL Translation & Dapper Execution
 
-**Problem**: Register specification repositories and evaluators with `IServiceCollection`.
+### Problem
+Micro-ORM workloads using Dapper require parameterized SQL tailored to each database engine (`PostgreSQL`, `SQL Server`, `MySQL`, `MariaDB`, `SQLite`, `Oracle`) without hand-written SQL string concatenation.
 
+### Solution
+Translate `QuerySpec<T>` into a provider-agnostic `QueryModel` via `QuerySpecTranslator<T>`, render dialect-specific parameterized SQL via `ISqlDialect`, and execute over `IDbConnection` using `QuerySpecDapperExtensions`.
+
+### Complete Code
 ```csharp
-public static void ConfigureServices(IServiceCollection services, IConfiguration config)
-{
-    services.AddDbContext<AppDbContext>(options =>
-        options.UseSqlServer(config.GetConnectionString("Default")));
-
-    // Registers IReadRepository<> and ISpecificationEvaluator
-    services.AddSpecificationEntityFramework<AppDbContext>();
-
-    // Or register strongly typed repository:
-    services.AddEfReadRepository<AppDbContext, Customer>();
-}
-```
-
----
-
-## Recipe 18: Dapper SQL Translation (PostgreSQL)
-
-**Problem**: Generate optimized parameterized SQL for PostgreSQL using Dapper.
-
-```csharp
-using EricksonLopez.Specification.Dapper;
-using EricksonLopez.Specification.PostgreSql;
-
-var translator = new QuerySpecTranslator<Customer>("customers");
-var dialect = PostgreSqlDialect.Default;
-
-var spec = new ActiveCustomer().ToQuerySpec()
-    .Where(c => c.CountryCode == "US")
-    .OrderByDescending(c => c.TotalPurchases)
-    .Page(page: 1, pageSize: 20);
-
-// Generates:
-// SELECT * FROM "customers" WHERE "is_active" = @p1 AND "country_code" = @p2 ORDER BY "total_purchases" DESC LIMIT @_take OFFSET @_skip
-IEnumerable<Customer> items = await connection.QueryAsync(spec, translator, dialect);
-int count = await connection.CountAsync(spec, translator, dialect);
-bool exists = await connection.AnyAsync(spec, translator, dialect);
-```
-
----
-
-## Recipe 19: Dapper SQL Translation (Microsoft SQL Server)
-
-**Problem**: Generate optimized T-SQL with `TOP` / `OFFSET FETCH` for SQL Server.
-
-```csharp
-using EricksonLopez.Specification.Dapper;
-using EricksonLopez.Specification.MsSql;
-
-var translator = new QuerySpecTranslator<Customer>("Customers");
-var dialect = MsSqlDialect.Default;
-
-var spec = QuerySpec<Customer>.Empty
-    .Where(c => c.IsActive)
-    .OrderBy(c => c.Name)
-    .Page(page: 2, pageSize: 10);
-
-// Generates:
-// SELECT * FROM [Customers] WHERE [is_active] = @p1 ORDER BY [name] ASC OFFSET @_skip ROWS FETCH NEXT @_take ROWS ONLY
-IEnumerable<Customer> customers = await connection.QueryAsync(spec, translator, dialect);
-```
-
----
-
-## Recipe 20: Dapper SQL Translation (MySQL / MariaDB)
-
-**Problem**: Generate backtick-quoted SQL for MySQL or MariaDB.
-
-```csharp
-using EricksonLopez.Specification.Dapper;
-using EricksonLopez.Specification.MySql;
-// Or using EricksonLopez.Specification.MariaDb;
-
-var translator = new QuerySpecTranslator<Customer>("customers");
-var dialect = MySqlDialect.Default; // Or MariaDbDialect.Default
-
-var spec = QuerySpec<Customer>.Empty
-    .Where(c => c.TotalPurchases > 100m)
-    .OrderBy(c => c.Id)
-    .Take(50);
-
-// Generates:
-// SELECT * FROM `customers` WHERE `total_purchases` > @p1 ORDER BY `id` ASC LIMIT @_take
-IEnumerable<Customer> result = await connection.QueryAsync(spec, translator, dialect);
-```
-
----
-
-## Recipe 21: Dapper SQL Translation (SQLite)
-
-**Problem**: Generate lightweight SQLite SQL queries.
-
-```csharp
-using EricksonLopez.Specification.Dapper;
-using EricksonLopez.Specification.Sqlite;
-
-var translator = new QuerySpecTranslator<Customer>("customers");
-var dialect = SqliteDialect.Default;
-
-IEnumerable<Customer> result = await connection.QueryAsync(spec, translator, dialect);
-```
-
----
-
-## Recipe 22: Dapper SQL Translation (Oracle)
-
-**Problem**: Generate double-quoted SQL with positional `:p` parameters and `FETCH FIRST` for Oracle.
-
-```csharp
+using System.Collections.Generic;
+using System.Data;
+using System.Threading;
+using System.Threading.Tasks;
+using EricksonLopez.Specification;
 using EricksonLopez.Specification.Dapper;
 using EricksonLopez.Specification.Oracle;
+using EricksonLopez.Specification.PostgreSql;
+using EricksonLopez.Specification.Sql;
 
-var translator = new QuerySpecTranslator<Customer>("CUSTOMERS");
-var dialect = OracleDialect.Default;
+namespace Enterprise.Infrastructure.Dapper;
 
-// Generates:
-// SELECT * FROM "CUSTOMERS" WHERE "IS_ACTIVE" = :p1 ORDER BY "ID" ASC OFFSET :_skip ROWS FETCH NEXT :_take ROWS ONLY
-IEnumerable<Customer> result = await connection.QueryAsync(spec, translator, dialect);
+public sealed record Customer(long Id, string Name, bool IsActive);
+
+public static class DapperQueryRunner
+{
+    public static async Task<(IEnumerable<Customer> Rows, int Total)> ExecutePostgresAsync(
+        IDbConnection connection,
+        CancellationToken ct)
+    {
+        var translator = new QuerySpecTranslator<Customer>(
+            tableName: "customers",
+            columnNameResolver: SnakeCaseColumnNameResolver.Default,
+            schemaName: "sales");
+
+        var spec = QuerySpec<Customer>.Empty
+            .Where(c => c.IsActive)
+            .OrderBy(c => c.Name)
+            .Page(1, 25);
+
+        IEnumerable<Customer> rows = await connection.QueryAsync(spec, translator, PostgreSqlDialect.Default, cancellationToken: ct);
+        int total = await connection.CountAsync(spec, translator, PostgreSqlDialect.Default, cancellationToken: ct);
+
+        SqlQuery oraclePreview = OracleDialect.Uppercase.Render(translator.Translate(spec));
+        _ = oraclePreview.Sql;
+
+        return (rows, total);
+    }
+}
 ```
+
+### Explanation
+`QuerySpecTranslator<T>` caches structural filter ASTs in `QueryPlanCache` (bounded LRU, default 512) while re-extracting fresh `SqlParameter` values per invocation. Dialects handle quoting, parameter prefixes (`@` vs `:`), pagination syntax, `ESCAPE` wildcards, and Oracle's >1,000-item `IN`-list chunking (`ORA-01795`).
+
+### Best Practices
+- Reuse `QuerySpecTranslator<T>` instances per entity/table and pass `schemaName` explicitly rather than embedding unvalidated strings.
+
+### Common Pitfalls
+- Passing unsupported `.NET` methods (such as `string.IsNullOrEmpty`) throws `NotSupportedException`; write `c.Name == null || c.Name == string.Empty` instead.
 
 ---
 
-## Recipe 23: Compile-Time Column Resolution ([SpecColumnResolver])
+## Recipe 9: Native AOT Execution with `SqlConnectionExtensions` & `[SpecColumnResolver]`
 
-**Problem**: Eliminate runtime reflection in SQL translators for 100% NativeAOT compatibility.
+### Problem
+Standard Dapper reflection materialization and runtime property-info column discovery emit dynamic code or require reflection metadata incompatible with `<PublishAot>true</PublishAot>`.
 
+### Solution
+Combine `[SpecColumnResolver]` (from `EricksonLopez.Specification.Generators`) with `SqlConnectionExtensions` (`QueryAsync`, `QueryFirstOrDefaultAsync`, `CountAsync`, `AnyAsync`) and explicit `DbDataReader` delegates for 100% reflection-free Native AOT SQL execution.
+
+### Complete Code
 ```csharp
-// Source-generated zero-reflection resolver
+using System;
+using System.Collections.Generic;
+using System.Data.Common;
+using System.Threading;
+using System.Threading.Tasks;
+using EricksonLopez.Specification;
+using EricksonLopez.Specification.PostgreSql;
+using EricksonLopez.Specification.Sql;
+
+namespace Enterprise.Infrastructure.Aot;
+
+public sealed record Customer(Guid Id, string Name, bool IsActive);
+
 [SpecColumnResolver(typeof(Customer), Convention = NamingConvention.SnakeCase)]
 public sealed partial class CustomerColumnResolver;
 
-// Pass into translator
-var translator = new QuerySpecTranslator<Customer>(
-    tableName: "customers",
-    columnNameResolver: new CustomerColumnResolver()
-);
-```
-
----
-
-## Recipe 24: Strongly-Typed Ordering Helpers with Source Generator ([Spec])
-
-**Problem**: Generate compile-time type-safe ordering expressions for entity properties.
-
-```csharp
 [Spec(typeof(Customer))]
-public partial class CustomerOrderings;
-
-// Generates static expressions:
-// CustomerOrderings.OrderById
-// CustomerOrderings.OrderByName
-// CustomerOrderings.OrderByTotalPurchases
-
-var query = QuerySpec<Customer>.Empty
-    .Where(c => c.IsActive)
-    .OrderBy(CustomerOrderings.OrderByTotalPurchases);
-```
-
----
-
-## Recipe 25: High-Throughput In-Memory Evaluation with Bounded LRU Cache
-
-**Problem**: Evaluate dynamic expressions millions of times in memory without unbound memory growth or repeated compilation costs.
-
-```csharp
-// Configure cache capacity (defaults to 512)
-ExpressionCompilationCache.Capacity = 1024;
-
-// Get or compile with automatic structural expression hashing & O(1) LRU eviction
-Func<Customer, bool> compiled = spec.ToCompiledPredicate();
-
-// Execute in tight loops
-foreach (var customer in customerBatch)
+public sealed partial class ActiveCustomerOrderSpec : Specification<Customer>
 {
-    if (compiled(customer))
+    protected override System.Linq.Expressions.Expression<Func<Customer, bool>> BuildExpression()
+        => c => c.IsActive;
+}
+
+public static class AotSqlExecutor
+{
+    public static Task<IReadOnlyList<Customer>> GetActiveCustomersAsync(
+        DbConnection connection,
+        CancellationToken ct)
     {
-        ProcessCustomer(customer);
+        var spec = new ActiveCustomerOrderSpec()
+            .ToQuerySpec()
+            .OrderBy(ActiveCustomerOrderSpec.OrderByName)
+            .Take(50);
+
+        var translator = new QuerySpecTranslator<Customer>("customers", CustomerColumnResolver.Instance);
+
+        return connection.QueryAsync(
+            spec,
+            translator,
+            PostgreSqlDialect.Default,
+            static reader => new Customer(
+                reader.GetGuid(reader.GetOrdinal("id")),
+                reader.GetString(reader.GetOrdinal("name")),
+                reader.GetBoolean(reader.GetOrdinal("is_active"))),
+            cancellationToken: ct);
     }
 }
 ```
 
+### Explanation
+`SpecificationGenerator` emits `CustomerColumnResolver.Instance` (implementing `IColumnNameResolver` via a compile-time `switch`) and `ActiveCustomerOrderSpec.OrderByName` at build time. `SqlConnectionExtensions` creates `DbParameter` bindings directly on `DbCommand` and materializes rows using the caller-provided static lambda.
+
+### Best Practices
+- Use `static` reader lambdas in `SqlConnectionExtensions.QueryAsync` to avoid per-call delegate closure allocations.
+
+### Common Pitfalls
+- Forgetting `partial` on classes decorated with `[Spec]` or `[SpecColumnResolver]` triggers compile-time error `SPEC100`.
+
 ---
 
-## Recipe 26: 100% NativeAOT & Dapper.AOT Configuration
+## Recipe 10: Transactional Dapper Queries via Canonical `IUnitOfWork`
 
-**Problem**: Deploy applications under NativeAOT compilation with zero reflection warnings and complete type safety.
+### Problem
+Queries executed inside a multi-statement database transaction must enlist in the active `IDbTransaction` without duplicating connection/transaction plumbing.
 
-```xml
-<PropertyGroup>
-  <PublishAot>true</PublishAot>
-  <IsAotCompatible>true</IsAotCompatible>
-  <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
-</PropertyGroup>
-```
+### Solution
+Use `SpecificationDapperExtensions` over `EricksonLopez.DapperExtensions.UnitOfWork.IUnitOfWork`.
 
+### Complete Code
 ```csharp
-// In NativeAOT:
-// 1. Use IsSatisfiedBy() for domain specifications (ExpressionInterpreter evaluates AST without dynamic code generation)
-// 2. Use [SpecColumnResolver] for Dapper translators
-// 3. Use Dapper.AOT [DapperAot] context
-[DapperAot]
-public partial class AppDapperContext : IDapperContext;
+using System.Collections.Generic;
+using System.Data;
+using System.Threading;
+using System.Threading.Tasks;
+using EricksonLopez.DapperExtensions.UnitOfWork;
+using EricksonLopez.Specification;
+using EricksonLopez.Specification.DapperExtensions;
+using EricksonLopez.Specification.Sql;
+using EricksonLopez.Specification.Sqlite;
+
+namespace Enterprise.Infrastructure.Transactions;
+
+public sealed record Customer(long Id, string Name, bool IsActive);
+
+public static class TransactionalReader
+{
+    public static async Task<IReadOnlyList<Customer>> ReadInsideTransactionAsync(
+        IDbConnection connection,
+        CancellationToken ct)
+    {
+        await using IUnitOfWork unitOfWork = await connection.BeginUnitOfWorkAsync(cancellationToken: ct);
+        var translator = new QuerySpecTranslator<Customer>("customers");
+        var spec = QuerySpec<Customer>.Empty.Where(c => c.IsActive).OrderBy(c => c.Name).Take(20);
+
+        var rows = (await unitOfWork.QueryAsync(spec, translator, SqliteDialect.Default, cancellationToken: ct)).AsList();
+        await unitOfWork.CommitAsync(ct);
+        return rows;
+    }
+}
 ```
+
+### Explanation
+`SpecificationDapperExtensions` validates that `unitOfWork.Transaction` and `unitOfWork.Transaction.Connection` are active, then delegates parameterized command execution to `QuerySpecDapperExtensions` bound to that transaction.
+
+### Best Practices
+- Always dispose `IUnitOfWork` via `await using` so uncommitted scopes roll back deterministically on failure.
+
+### Common Pitfalls
+- Invoking `SpecificationDapperExtensions` on a disposed or uncommitted-less `IUnitOfWork` with a `null` `Transaction` throws `InvalidOperationException`.
 
 ---
 
-## Recipe 27: OpenTelemetry Metrics & Diagnostic Tracing
+## Recipe 11: Functional Railway-Oriented Queries with `ReadRepositoryResultExtensions`
 
-**Problem**: Monitor specification execution count, composition frequency, and evaluation performance in production.
+### Problem
+Throwing exceptions for expected query outcomes (such as missing entities or uniqueness violations) obscures business control flow and risks leaking database error details.
 
-```csharp
-using OpenTelemetry.Metrics;
+### Solution
+Use `ReadRepositoryResultExtensions` (`EricksonLopez.Specification.Result`) to map repository outcomes into explicit `Result<T>` values backed by `EricksonLopez.Result`.
 
-var meterProvider = Sdk.CreateMeterProviderBuilder()
-    .AddMeter("EricksonLopez.Specification")
-    .AddPrometheusExporter()
-    .Build();
-
-// Metrics recorded automatically:
-// - specification.evaluations_total
-// - specification.compositions_total
-// - specification.sql_translations_total
-```
-
----
-
-## Recipe 28: Functional Result Pattern (ReadRepositoryResultExtensions)
-
-**Problem**: Execute specifications via `IReadRepository<T>` returning functional `Result<T>` envelopes without throwing expected business exceptions (like not-found or multiple matches).
-
+### Complete Code
 ```csharp
 using System;
 using System.Threading;
@@ -610,63 +573,146 @@ using EricksonLopez.Result;
 using EricksonLopez.Specification;
 using EricksonLopez.Specification.Result;
 
-public sealed class GetCustomerByIdQueryHandler
+namespace Enterprise.Application.Handlers;
+
+public sealed class Customer
 {
-    private readonly IReadRepository<Customer> _repository;
+    public Guid Id { get; init; }
+    public string Name { get; init; } = string.Empty;
+    public bool IsActive { get; init; }
+}
 
-    public GetCustomerByIdQueryHandler(IReadRepository<Customer> repository)
+public sealed class GetCustomerHandler(IReadRepository<Customer> repository)
+{
+    public async Task<Result<Customer>> GetUniqueActiveAsync(string name, CancellationToken ct)
     {
-        _repository = repository;
+        var spec = QuerySpec<Customer>.Empty
+            .Where(c => c.IsActive && c.Name == name);
+
+        return await repository.SingleOrDefaultResultAsync(spec, ct);
     }
 
-    public async Task<Result<Customer>> Handle(Guid customerId, CancellationToken ct)
-    {
-        // Executes query returning Result.Success(customer) or Result.Failure(Error.NotFound)
-        Result<Customer> result = await _repository.GetByIdResultAsync<Customer, Guid>(customerId, ct);
+    public Task<Result<int>> CountActiveAsync(CancellationToken ct)
+        => repository.CountResultAsync(QuerySpec<Customer>.Empty.Where(c => c.IsActive), ct);
 
-        return result;
-    }
+    public Task<Result<bool>> AnyActiveAsync(CancellationToken ct)
+        => repository.AnyResultAsync(QuerySpec<Customer>.Empty.Where(c => c.IsActive), ct);
 }
 ```
 
-> **Note**: `OperationCanceledException` is automatically preserved and rethrown to ensure cooperative task cancellation.
+### Explanation
+`SingleOrDefaultResultAsync` probes at most 2 rows and deterministically maps 0 matches to `Error.NotFound`, 1 match to `Result.Success`, and >1 matches to `Error.Conflict("Database.MultipleMatches", ...)`. Unexpected infrastructure errors map to a sanitized `Error.Failure("Database.Error", ...)`, while `OperationCanceledException` and argument faults propagate directly.
+
+### Best Practices
+- Use `ListResultAsync<T, TResult>` for projected read models and `CountResultAsync` / `AnyResultAsync` for non-throwing aggregate queries.
+
+### Common Pitfalls
+- Swallowing `OperationCanceledException` in outer handlers defeats cooperative cancellation; let cancellation propagate to the hosting framework.
 
 ---
 
-## Recipe 29: Fluent MongoDB Querying (MongoSpecificationEvaluator)
+## Recipe 12: MongoDB Integration & Custom Extensibility Seams
 
-**Problem**: Query MongoDB collections using domain specifications and `QuerySpec<TDocument>` directly via fluent drivers.
+### Problem
+Teams running polyglot persistence (MongoDB alongside relational SQL) or legacy database column schemas need to reuse identical domain `Specification<T>` and `QuerySpec<T>` rules.
 
+### Solution
+Use `MongoSpecificationEvaluator` / `MongoReadRepository<TDocument>` for MongoDB, and implement `IColumnNameResolver` or subclass `SqlDialectBase` for custom legacy SQL backends.
+
+### Complete Code
 ```csharp
+using System;
 using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
-using MongoDB.Driver;
 using EricksonLopez.Specification;
 using EricksonLopez.Specification.MongoDB;
+using EricksonLopez.Specification.Sql;
+using MongoDB.Driver;
 
-public sealed class MongoCustomerService
+namespace Enterprise.Infrastructure.Polyglot;
+
+public sealed class CustomerDoc
 {
-    private readonly IMongoCollection<Customer> _mongoCollection;
+    public Guid Id { get; set; }
+    public string Name { get; set; } = string.Empty;
+    public bool IsActive { get; set; }
+    public int TotalPurchases { get; set; }
+}
 
-    public MongoCustomerService(IMongoCollection<Customer> mongoCollection)
+public sealed class LegacyPrefixColumnResolver : IColumnNameResolver
+{
+    public string Resolve(string propertyName)
     {
-        _mongoCollection = mongoCollection;
+        ArgumentException.ThrowIfNullOrWhiteSpace(propertyName);
+        return "COL_" + propertyName.ToUpperInvariant();
     }
+}
 
-    public async Task<List<Customer>> GetActiveVipCustomersAsync(CancellationToken ct)
+public static class MongoQueryDemo
+{
+    public static Task<IReadOnlyList<CustomerDoc>> ListActiveAsync(
+        IMongoCollection<CustomerDoc> collection,
+        CancellationToken ct)
     {
-        var activeSpec = new ActiveCustomerSpecification();
-        var querySpec = QuerySpec<Customer>.Empty
-            .And(activeSpec)
+        IReadRepository<CustomerDoc> repo = new MongoReadRepository<CustomerDoc>(collection);
+        var spec = QuerySpec<CustomerDoc>.Empty
+            .Where(c => c.IsActive && c.TotalPurchases >= 10)
             .OrderByDescending(c => c.TotalPurchases)
-            .Page(page: 1, pageSize: 20);
+            .Page(1, 20);
 
-        // Fluent query execution on IMongoCollection<Customer>:
-        IFindFluent<Customer, Customer> findFluent = _mongoCollection.Find(querySpec);
-
-        return await findFluent.ToListAsync(ct);
+        return repo.ListAsync(spec, ct);
     }
 }
 ```
 
+### Explanation
+`MongoSpecificationEvaluator.GetFilter` and `GetSort` translate criteria, `Spec.FullText`, keyset cursors, and ordering (including `SeekBefore` flip) into native `FilterDefinition<TDocument>` and `SortDefinition<TDocument>` instances. `MongoReadRepository<TDocument>` implements the full `IReadRepository<TDocument>` contract plus `LongCountAsync`.
+
+### Best Practices
+- Subclass `SqlDialectBase` rather than implementing `ISqlDialect` from scratch so `NUL` character rejection, schema-qualified quoting, and `LIKE` wildcard escaping are inherited automatically.
+
+### Common Pitfalls
+- Passing `.Distinct()` on unprojected `MongoReadRepository.ListAsync` or `CountDocumentsAsync` throws `NotSupportedException` because MongoDB `Find` pipelines do not support unprojected `DISTINCT`.
+
+---
+
+## Recipe 13: OpenTelemetry Metrics & Distributed Tracing
+
+### Problem
+Production services require visibility into specification evaluation volume, JIT compilation cache hit rates, and SQL translation latency histograms without custom instrumentation code.
+
+### Solution
+Subscribe to the `EricksonLopez.Specification` `Meter` and `ActivitySource` exposed via `SpecificationDiagnostics`.
+
+### Complete Code
+```csharp
+using System.Diagnostics;
+using EricksonLopez.Specification.Diagnostics;
+using OpenTelemetry;
+using OpenTelemetry.Metrics;
+
+namespace Enterprise.Observability;
+
+public static class TelemetrySetup
+{
+    public static MeterProvider ConfigureMetrics()
+    {
+        return Sdk.CreateMeterProviderBuilder()
+            .AddMeter(SpecificationDiagnostics.MeterName)
+            .Build();
+    }
+
+    public static Activity? StartEvaluationTrace(string operationName)
+        => SpecificationDiagnostics.ActivitySource.StartActivity(operationName);
+}
+```
+
+### Explanation
+`SpecificationDiagnostics` emits `specification.created`, `specification.evaluated`, `specification.composed`, `specification.compiled`, `specification.expression.cache.hits`, `specification.expression.cache.misses`, `specification.sql.translations`, and `specification.sql.translation.duration` (`ms`), guarded by `.Enabled` checks to avoid overhead when no listener is attached.
+
+### Best Practices
+- Monitor `specification.expression.cache.misses` vs `hits` in JIT services to tune dynamic predicate reuse and prevent cache thrashing.
+
+### Common Pitfalls
+- Subscribing to an outdated meter name instead of `SpecificationDiagnostics.MeterName` (`"EricksonLopez.Specification"`) produces empty telemetry dashboards.

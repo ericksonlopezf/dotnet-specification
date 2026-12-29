@@ -9,8 +9,13 @@ using Xunit;
 
 namespace EricksonLopez.Specification.Tests;
 
+[Collection("DebugFormatterRegistryTests")]
 public sealed class ExpressionDebugFormatterTests
 {
+    public ExpressionDebugFormatterTests()
+    {
+        ExpressionDebugFormatterRegistry.Formatter = ExpressionDebugFormatter.Format;
+    }
     private sealed class Customer
     {
         public int Id { get; set; }

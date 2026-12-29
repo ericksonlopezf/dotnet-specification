@@ -9,7 +9,7 @@ namespace EricksonLopez.Specification.Tests;
 public sealed class QuerySpecProjectedTests
 {
     [Fact]
-    public void Empty_HasNoConstraints()
+    public void Empty_DefaultSpec_HasNoConstraints()
     {
         var spec = QuerySpec<Customer, string>.Empty;
         spec.Criteria.Should().BeEmpty();
@@ -49,7 +49,7 @@ public sealed class QuerySpecProjectedTests
     }
 
     [Fact]
-    public void OrderBy_SetsAscendingDirection()
+    public void OrderBy_KeySelector_SetsAscendingDirection()
     {
         var spec = QuerySpec<Customer, string>.Empty.OrderBy(c => c.Name);
         spec.OrderClauses.Should().HaveCount(1);
@@ -64,7 +64,7 @@ public sealed class QuerySpecProjectedTests
     }
 
     [Fact]
-    public void OrderByDescending_SetsDescendingDirection()
+    public void OrderByDescending_KeySelector_SetsDescendingDirection()
     {
         var spec = QuerySpec<Customer, string>.Empty.OrderByDescending(c => c.Name);
         spec.OrderClauses.Should().HaveCount(1);
@@ -79,7 +79,7 @@ public sealed class QuerySpecProjectedTests
     }
 
     [Fact]
-    public void ThenBy_SetsAscendingDirection()
+    public void ThenBy_KeySelector_SetsAscendingDirection()
     {
         var spec = QuerySpec<Customer, string>.Empty.ThenBy(c => c.Name);
         spec.OrderClauses.Should().HaveCount(1);
@@ -94,7 +94,7 @@ public sealed class QuerySpecProjectedTests
     }
 
     [Fact]
-    public void ThenByDescending_SetsDescendingDirection()
+    public void ThenByDescending_KeySelector_SetsDescendingDirection()
     {
         var spec = QuerySpec<Customer, string>.Empty.ThenByDescending(c => c.Name);
         spec.OrderClauses.Should().HaveCount(1);
@@ -111,7 +111,7 @@ public sealed class QuerySpecProjectedTests
     [Theory]
     [InlineData(1, 10, 0, 10)]
     [InlineData(2, 10, 10, 10)]
-    public void Page_CalculatesCorrectSkipAndTake(int page, int pageSize, int expectedSkip, int expectedTake)
+    public void Page_ValidPageAndSize_CalculatesCorrectSkipAndTake(int page, int pageSize, int expectedSkip, int expectedTake)
     {
         var spec = QuerySpec<Customer, string>.Empty.Page(page, pageSize);
         spec.SkipCount.Should().Be(expectedSkip);
@@ -140,7 +140,7 @@ public sealed class QuerySpecProjectedTests
     }
 
     [Fact]
-    public void Skip_SetsSkipCount()
+    public void Skip_PositiveCount_SetsSkipCount()
     {
         var spec = QuerySpec<Customer, string>.Empty.Skip(5);
         spec.SkipCount.Should().Be(5);
@@ -168,25 +168,23 @@ public sealed class QuerySpecProjectedTests
     }
 
     [Fact]
-    public void Take_SetsTakeCount()
+    public void Take_PositiveCount_SetsTakeCount()
     {
         var spec = QuerySpec<Customer, string>.Empty.Take(15);
         spec.TakeCount.Should().Be(15);
     }
 
     [Fact]
-    public void Distinct_SetsIsDistinctTrue()
+    public void Distinct_CalledOnSpec_SetsIsDistinctTrue()
     {
         var spec = QuerySpec<Customer, string>.Empty.Distinct();
         spec.IsDistinct.Should().BeTrue();
     }
 
-    // ──────────────────────────────────────────────────────────────────────────
     // Tagging
-    // ──────────────────────────────────────────────────────────────────────────
 
     [Fact]
-    public void TagWith_SetsTag()
+    public void TagWith_NonEmptyString_SetsTag()
     {
         var spec = QuerySpec<Customer, string>.Empty.TagWith("ProjectedTag");
         spec.Tag.Should().Be("ProjectedTag");
@@ -202,9 +200,7 @@ public sealed class QuerySpecProjectedTests
         act.Should().Throw<ArgumentException>();
     }
 
-    // ──────────────────────────────────────────────────────────────────────────
     // Keyset pagination & Cursor
-    // ──────────────────────────────────────────────────────────────────────────
 
     [Fact]
     public void SeekAfter_And_SeekBefore_SetsCursorProperly()
@@ -250,7 +246,7 @@ public sealed class QuerySpecProjectedTests
     }
 
     [Fact]
-    public void WithCursor_SetsPropertiesAndClearsSkipCount()
+    public void WithCursor_AfterDirection_SetsPropertiesAndClearsSkipCount()
     {
         var spec = QuerySpec<Customer, string>.Empty
             .Skip(10)
@@ -277,13 +273,13 @@ public sealed class QuerySpecProjectedTests
         spec.OrderClauses[2].Direction.Should().Be(OrderDirection.Descending);
 
         var cust = new Customer { Name = "Alice", CreditLimit = 500m, Id = 42 };
-        spec.OrderClauses[0].KeySelector.Compile()(cust).Should().Be("Alice");
-        spec.OrderClauses[1].KeySelector.Compile()(cust).Should().Be(500m);
-        spec.OrderClauses[2].KeySelector.Compile()(cust).Should().Be(42);
+        spec.OrderClauses[0].KeySelector.Compile().DynamicInvoke(cust).Should().Be("Alice");
+        spec.OrderClauses[1].KeySelector.Compile().DynamicInvoke(cust).Should().Be(500m);
+        spec.OrderClauses[2].KeySelector.Compile().DynamicInvoke(cust).Should().Be(42);
     }
 
     [Fact]
-    public void Select_EvaluatesProjectionCorrectly()
+    public void Select_ProjectionExpression_EvaluatesProjectionCorrectly()
     {
         var spec = QuerySpec<Customer, string>.Empty.Select(c => c.Name.ToUpperInvariant());
         spec.Selector.Should().NotBeNull();
@@ -291,9 +287,7 @@ public sealed class QuerySpecProjectedTests
         fn(new Customer { Name = "alice" }).Should().Be("ALICE");
     }
 
-    // ──────────────────────────────────────────────────────────────────────────
     // Search
-    // ──────────────────────────────────────────────────────────────────────────
 
     [Fact]
     public void Search_WithNullSearchPhrase_ThrowsArgumentNullException()

@@ -72,7 +72,7 @@ public class EfReadRepositoryTests
     }
 
     [Fact]
-    public async Task FirstOrDefaultAsync_ReturnsFirstMatch()
+    public async Task FirstOrDefaultAsync_MatchingEntities_ReturnsFirstMatch()
     {
         // Arrange
         await using var db = CreateDbContext();
@@ -142,7 +142,7 @@ public class EfReadRepositoryTests
     }
 
     [Fact]
-    public async Task SingleOrDefaultAsync_ReturnsSingleMatchOrNull()
+    public async Task SingleOrDefaultAsync_SingleOrNoMatch_ReturnsSingleMatchOrNull()
     {
         // Arrange
         await using var db = CreateDbContext();
@@ -297,17 +297,17 @@ public class EfReadRepositoryTests
         // Null service collection guards
         IServiceCollection nullServices = null!;
         var actNull1 = () => nullServices.AddSpecificationEntityFramework<TestSpecDbContext>();
-        actNull1.Should().Throw<ArgumentNullException>();
+        actNull1.Should().Throw<ArgumentNullException>().Which.StackTrace.Should().NotContain("AddScoped");
 
         var actNull2 = () => nullServices.AddSpecificationEntityFramework();
-        actNull2.Should().Throw<ArgumentNullException>();
+        actNull2.Should().Throw<ArgumentNullException>().Which.StackTrace.Should().NotContain("AddScoped");
 
         var actNull3 = () => nullServices.AddEfReadRepository<TestSpecDbContext, Product>();
-        actNull3.Should().Throw<ArgumentNullException>();
+        actNull3.Should().Throw<ArgumentNullException>().Which.StackTrace.Should().NotContain("TryAdd");
     }
 
     [Fact]
-    public async Task EfReadRepository_RespectsCancellationToken()
+    public async Task EfReadRepository_CanceledToken_RespectsCancellationToken()
     {
         await using var db = CreateDbContext();
         var repo = new EfReadRepository<TestSpecDbContext, Product>(db);
@@ -337,7 +337,7 @@ public class EfReadRepositoryTests
     }
 
     [Fact]
-    public async Task EfReadRepository_QueriesUseAsNoTracking()
+    public async Task EfReadRepository_DefaultConfiguration_QueriesUseAsNoTracking()
     {
         await using var db = CreateDbContext();
         var repo = new EfReadRepository<TestSpecDbContext, Product>(db);
@@ -456,7 +456,7 @@ public class EfReadRepositoryTests
     }
 
     [Fact]
-    public async Task CustomEvaluator_CanBeInjectedIntoRepository()
+    public async Task CustomEvaluator_ConstructorInjection_CanBeInjectedIntoRepository()
     {
         await using var db = CreateDbContext();
         var customEvaluator = new CustomTestEvaluator();
@@ -512,13 +512,266 @@ public class EfReadRepositoryTests
         act1.Should().Throw<ArgumentNullException>().WithParameterName("source");
 
         var act2 = () => QuerySpecEfCoreExtensions.Apply<Product>(db.Products, null!);
-        act2.Should().Throw<ArgumentNullException>().WithParameterName("specification");
+        act2.Should().Throw<ArgumentNullException>().WithParameterName("specification").Which.StackTrace.Should().NotContain("GetQuery");
 
         var act3 = () => QuerySpecEfCoreExtensions.Apply<Product, string>(null!, projectedSpec);
         act3.Should().Throw<ArgumentNullException>().WithParameterName("source");
 
         var act4 = () => QuerySpecEfCoreExtensions.Apply<Product, string>(db.Products, null!);
-        act4.Should().Throw<ArgumentNullException>().WithParameterName("specification");
+        act4.Should().Throw<ArgumentNullException>().WithParameterName("specification").Which.StackTrace.Should().NotContain("GetQuery");
+
+        var actBoth1 = () => QuerySpecEfCoreExtensions.Apply<Product>(null!, null!);
+        actBoth1.Should().Throw<ArgumentNullException>().WithParameterName("source");
+
+        var actBoth2 = () => QuerySpecEfCoreExtensions.Apply<Product, string>(null!, null!);
+        actBoth2.Should().Throw<ArgumentNullException>().WithParameterName("source");
+    }
+
+    [Fact]
+    public void EfSpecificationEvaluator_BothSourceAndSpecNull_ThrowsForSourceFirst()
+    {
+        var act1 = () => EfSpecificationEvaluator.GetQuery<Product>(null!, null!);
+        act1.Should().Throw<ArgumentNullException>().WithParameterName("source");
+
+        var act2 = () => EfSpecificationEvaluator.GetQuery<Product, string>(null!, null!);
+        act2.Should().Throw<ArgumentNullException>().WithParameterName("source");
+    }
+
+    [Fact]
+    public async Task EfReadRepository_NullSpecWithSpyEvaluator_ThrowsBeforeCallingEvaluator()
+    {
+        await using var db = CreateDbContext();
+        var spy = new CustomTestEvaluator();
+        var repo = new EfReadRepository<TestSpecDbContext, Product>(db, spy);
+
+        await FluentActions.Awaiting(() => repo.FirstOrDefaultAsync(null!)).Should().ThrowAsync<ArgumentNullException>().WithParameterName("specification");
+        await FluentActions.Awaiting(() => repo.ListAsync((QuerySpec<Product>)null!)).Should().ThrowAsync<ArgumentNullException>().WithParameterName("specification");
+        await FluentActions.Awaiting(() => repo.SingleOrDefaultAsync(null!)).Should().ThrowAsync<ArgumentNullException>().WithParameterName("specification");
+        await FluentActions.Awaiting(() => repo.ListAsync((QuerySpec<Product, ProductDto>)null!)).Should().ThrowAsync<ArgumentNullException>().WithParameterName("specification");
+
+        spy.GetQueryCalled.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task GetByIdAsync_InvalidModelAndKeyContracts_ThrowsExpectedExceptions()
+    {
+        var options = new DbContextOptionsBuilder<EdgeCaseDbContext>()
+            .UseInMemoryDatabase(Guid.NewGuid().ToString())
+            .Options;
+        await using var db = new EdgeCaseDbContext(options);
+        db.NullableKeyItems.Add(new NullableKeyItem { Id = 7, Name = "Seven" });
+        await db.SaveChangesAsync();
+
+        // Cancelled token must throw OperationCanceledException BEFORE checking unregistered entity model
+        using var cts = new CancellationTokenSource();
+        cts.Cancel();
+        var unregisteredRepo = new EfReadRepository<EdgeCaseDbContext, UnregisteredEntity>(db);
+        await FluentActions.Awaiting(() => unregisteredRepo.GetByIdAsync(1, cts.Token)).Should().ThrowAsync<OperationCanceledException>();
+
+        // Unregistered entity
+        await FluentActions.Awaiting(() => unregisteredRepo.GetByIdAsync(1))
+            .Should().ThrowAsync<InvalidOperationException>()
+            .WithMessage("*UnregisteredEntity*is not registered in*EdgeCaseDbContext*");
+
+        // Keyless entity
+        var keylessRepo = new EfReadRepository<EdgeCaseDbContext, KeylessItem>(db);
+        await FluentActions.Awaiting(() => keylessRepo.GetByIdAsync(1))
+            .Should().ThrowAsync<InvalidOperationException>()
+            .WithMessage("*KeylessItem*does not define a primary key*");
+
+        // Composite PK
+        var compositeRepo = new EfReadRepository<EdgeCaseDbContext, CompositeKeyItem>(db);
+        await FluentActions.Awaiting(() => compositeRepo.GetByIdAsync(1))
+            .Should().ThrowAsync<NotSupportedException>()
+            .WithMessage("*Composite primary keys*CompositeKeyItem*");
+
+        // Shadow PK
+        var shadowRepo = new EfReadRepository<EdgeCaseDbContext, ShadowKeyItem>(db);
+        await FluentActions.Awaiting(() => shadowRepo.GetByIdAsync(1))
+            .Should().ThrowAsync<NotSupportedException>()
+            .WithMessage("*Shadow primary key*ShadowId*ShadowKeyItem*");
+
+        // Wrong ID type
+        var nullableRepo = new EfReadRepository<EdgeCaseDbContext, NullableKeyItem>(db);
+        await FluentActions.Awaiting(() => nullableRepo.GetByIdAsync("wrong-type"))
+            .Should().ThrowAsync<ArgumentException>()
+            .WithParameterName("id")
+            .WithMessage("*Identifier of type 'String' is not compatible*");
+
+        // Nullable PK lookup succeeds
+        var found = await nullableRepo.GetByIdAsync(7);
+        found.Should().NotBeNull();
+        found!.Name.Should().Be("Seven");
+    }
+
+    [Fact]
+    public void AddEfReadRepository_DefaultEvaluatorRegistration_RegistersAndDoesNotOverwriteExisting()
+    {
+        var services = new ServiceCollection();
+        var options = new DbContextOptionsBuilder<TestSpecDbContext>().UseInMemoryDatabase("DI_Eval_Default").Options;
+        services.AddScoped(_ => new TestSpecDbContext(options));
+        services.AddEfReadRepository<TestSpecDbContext, Product>();
+        using var provider1 = services.BuildServiceProvider();
+        provider1.GetRequiredService<ISpecificationEvaluator>().Should().BeSameAs(EfSpecificationEvaluator.Default);
+
+        var custom = new CustomTestEvaluator();
+        var services2 = new ServiceCollection();
+        services2.AddSingleton<ISpecificationEvaluator>(custom);
+        services2.AddScoped(_ => new TestSpecDbContext(options));
+        services2.AddEfReadRepository<TestSpecDbContext, Product>();
+        using var provider2 = services2.BuildServiceProvider();
+        provider2.GetRequiredService<ISpecificationEvaluator>().Should().BeSameAs(custom);
+    }
+
+    [Fact]
+    public void UseSpecification_NonGenericGenericAndExtensionInfo_EnforceContracts()
+    {
+        DbContextOptionsBuilder nullNonGeneric = null!;
+        ((Action)(() => nullNonGeneric.UseSpecification())).Should().Throw<ArgumentNullException>().WithParameterName("optionsBuilder");
+
+        DbContextOptionsBuilder<TestSpecDbContext> nullGeneric = null!;
+        ((Action)(() => nullGeneric.UseSpecification())).Should().Throw<ArgumentNullException>().WithParameterName("optionsBuilder");
+
+        var nonGenericBuilder = new DbContextOptionsBuilder();
+        nonGenericBuilder.UseSpecification().Should().BeSameAs(nonGenericBuilder);
+        var firstNonGenericExt = nonGenericBuilder.Options.Extensions
+            .Single(e => e.GetType().Name == "SpecificationDbContextOptionsExtension");
+        nonGenericBuilder.UseSpecification().Should().BeSameAs(nonGenericBuilder);
+        var secondNonGenericExt = nonGenericBuilder.Options.Extensions
+            .Single(e => e.GetType().Name == "SpecificationDbContextOptionsExtension");
+        secondNonGenericExt.Should().BeSameAs(firstNonGenericExt);
+
+        var genericBuilder = new DbContextOptionsBuilder<TestSpecDbContext>();
+        genericBuilder.UseSpecification().Should().BeSameAs(genericBuilder);
+        var firstGenericExt = genericBuilder.Options.Extensions
+            .Single(e => e.GetType().Name == "SpecificationDbContextOptionsExtension");
+        genericBuilder.UseSpecification().Should().BeSameAs(genericBuilder);
+        var secondGenericExt = genericBuilder.Options.Extensions
+            .Single(e => e.GetType().Name == "SpecificationDbContextOptionsExtension");
+        secondGenericExt.Should().BeSameAs(firstGenericExt);
+
+        var ext = firstNonGenericExt;
+        ext.Info.Should().BeSameAs(ext.Info);
+        ext.Info.IsDatabaseProvider.Should().BeFalse();
+        ext.Info.LogFragment.Should().Be("using Specification ");
+        ext.Info.ShouldUseSameServiceProvider(ext.Info).Should().BeTrue();
+        ext.Info.GetServiceProviderHashCode().Should().NotBe(0);
+
+        var debugInfo = new Dictionary<string, string>();
+        ext.Info.PopulateDebugInfo(debugInfo);
+        debugInfo["Specification:FullText"].Should().Be("1");
+
+        ((Action)(() => ext.ApplyServices(null!))).Should().Throw<ArgumentNullException>().WithParameterName("services");
+        ((Action)(() => ext.Info.PopulateDebugInfo(null!))).Should().Throw<ArgumentNullException>().WithParameterName("debugInfo");
+    }
+
+    [Fact]
+    public void FullTextMethodCallTranslator_ContractAndNullGuards_BehaveDeterministically()
+    {
+        var asm = typeof(EfSpecificationEvaluator).Assembly;
+        var pluginType = asm.GetType("EricksonLopez.Specification.EntityFrameworkCore.Query.FullTextMethodCallTranslatorPlugin", throwOnError: true)!;
+        var translatorType = asm.GetType("EricksonLopez.Specification.EntityFrameworkCore.Query.FullTextMethodCallTranslator", throwOnError: true)!;
+
+        ((Action)(() => Activator.CreateInstance(pluginType, [null]))).Should().Throw<System.Reflection.TargetInvocationException>()
+            .WithInnerException<ArgumentNullException>().Which.StackTrace.Should().NotContain("FullTextMethodCallTranslator..ctor");
+
+        var sqlExprFactory = CreateSqliteSqlExpressionFactory();
+        var translator = (Microsoft.EntityFrameworkCore.Query.IMethodCallTranslator)Activator.CreateInstance(translatorType, [sqlExprFactory])!;
+        var matchesMethod = typeof(FullTextExtensions).GetMethod(nameof(FullTextExtensions.MatchesFullText), [typeof(string), typeof(string)])!;
+        var otherMethod = typeof(string).GetMethod(nameof(string.Contains), [typeof(string)])!;
+
+        ((Action)(() => translator.Translate(null, matchesMethod, null!, null!))).Should().Throw<ArgumentNullException>().WithParameterName("arguments");
+
+        var strProp = sqlExprFactory.Constant("hello");
+        var strPattern = sqlExprFactory.Constant("ell");
+        translator.Translate(null, otherMethod, [strProp, strPattern], null!).Should().BeNull();
+        translator.Translate(null, matchesMethod, [strProp], null!).Should().BeNull();
+
+        var mappingA = new Microsoft.EntityFrameworkCore.Storage.StringTypeMapping("TEXT", System.Data.DbType.String);
+        var mappingB = new Microsoft.EntityFrameworkCore.Storage.StringTypeMapping("VARCHAR(100)", System.Data.DbType.String);
+
+        // Property has TypeMapping, pattern has null TypeMapping -> uses property.TypeMapping
+        var typedProp = new Microsoft.EntityFrameworkCore.Query.SqlExpressions.SqlParameterExpression("pTyped", typeof(string), mappingA);
+        var untypedNullPattern = new Microsoft.EntityFrameworkCore.Query.SqlExpressions.SqlParameterExpression("pNull", typeof(string), null);
+        var translatedWithPropMapping = (Microsoft.EntityFrameworkCore.Query.SqlExpressions.LikeExpression)translator.Translate(null, matchesMethod, [typedProp, untypedNullPattern], null!)!;
+        ((Microsoft.EntityFrameworkCore.Query.SqlExpressions.SqlFunctionExpression)translatedWithPropMapping.Match).TypeMapping.Should().BeSameAs(mappingA);
+        ((Microsoft.EntityFrameworkCore.Query.SqlExpressions.SqlFunctionExpression)translatedWithPropMapping.Match).IsNullable.Should().BeTrue();
+        ((Microsoft.EntityFrameworkCore.Query.SqlExpressions.SqlFunctionExpression)translatedWithPropMapping.Match).ArgumentsPropagateNullability.Should().Equal(true);
+
+        // Both have distinct TypeMappings -> prefers property.TypeMapping over pattern.TypeMapping
+        var otherTypedPattern = new Microsoft.EntityFrameworkCore.Query.SqlExpressions.SqlParameterExpression("pOther", typeof(string), mappingB);
+        var translatedBoth = (Microsoft.EntityFrameworkCore.Query.SqlExpressions.LikeExpression)translator.Translate(null, matchesMethod, [typedProp, otherTypedPattern], null!)!;
+        ((Microsoft.EntityFrameworkCore.Query.SqlExpressions.SqlFunctionExpression)translatedBoth.Match).TypeMapping.Should().BeSameAs(mappingA);
+
+        // Verify nested REPLACE SqlFunctionExpression nullability & ArgumentsPropagateNullability
+        var outerLowerPattern = (Microsoft.EntityFrameworkCore.Query.SqlExpressions.SqlFunctionExpression)translatedWithPropMapping.Pattern;
+        var outerConcat = (Microsoft.EntityFrameworkCore.Query.SqlExpressions.SqlBinaryExpression)outerLowerPattern.Arguments![0];
+        var innerConcat = (Microsoft.EntityFrameworkCore.Query.SqlExpressions.SqlBinaryExpression)outerConcat.Right;
+        var replaceFn = (Microsoft.EntityFrameworkCore.Query.SqlExpressions.SqlFunctionExpression)innerConcat.Left;
+        replaceFn.Name.Should().Be("REPLACE");
+        replaceFn.IsNullable.Should().BeTrue();
+        replaceFn.ArgumentsPropagateNullability.Should().Equal(true, true, true);
+
+        // When property has null TypeMapping, fallback to pattern's TypeMapping
+        var untypedProp = new Microsoft.EntityFrameworkCore.Query.SqlExpressions.SqlParameterExpression("pProp", typeof(string), null);
+        var typedPattern = new Microsoft.EntityFrameworkCore.Query.SqlExpressions.SqlParameterExpression("pPat", typeof(string), mappingB);
+        var translatedFallback = (Microsoft.EntityFrameworkCore.Query.SqlExpressions.LikeExpression)translator.Translate(null, matchesMethod, [untypedProp, typedPattern], null!)!;
+        ((Microsoft.EntityFrameworkCore.Query.SqlExpressions.SqlFunctionExpression)translatedFallback.Match).TypeMapping.Should().BeSameAs(mappingB);
+    }
+
+    private static Microsoft.EntityFrameworkCore.Query.ISqlExpressionFactory CreateSqliteSqlExpressionFactory()
+    {
+        var options = new DbContextOptionsBuilder<TestSpecDbContext>()
+            .UseSqlite("DataSource=:memory:")
+            .UseSpecification()
+            .Options;
+        using var ctx = new TestSpecDbContext(options);
+        return ((Microsoft.EntityFrameworkCore.Infrastructure.IInfrastructure<IServiceProvider>)ctx).Instance
+            .GetRequiredService<Microsoft.EntityFrameworkCore.Query.ISqlExpressionFactory>();
+    }
+
+    private sealed class UnregisteredEntity
+    {
+        public int Id { get; set; }
+    }
+
+    private sealed class KeylessItem
+    {
+        public string Value { get; set; } = string.Empty;
+    }
+
+    private sealed class CompositeKeyItem
+    {
+        public int PartA { get; set; }
+        public int PartB { get; set; }
+    }
+
+    private sealed class ShadowKeyItem
+    {
+        public string Name { get; set; } = string.Empty;
+    }
+
+    private sealed class NullableKeyItem
+    {
+        public int? Id { get; set; }
+        public string Name { get; set; } = string.Empty;
+    }
+
+    private sealed class EdgeCaseDbContext(DbContextOptions<EdgeCaseDbContext> options) : DbContext(options)
+    {
+        public DbSet<KeylessItem> KeylessItems => Set<KeylessItem>();
+        public DbSet<CompositeKeyItem> CompositeKeyItems => Set<CompositeKeyItem>();
+        public DbSet<ShadowKeyItem> ShadowKeyItems => Set<ShadowKeyItem>();
+        public DbSet<NullableKeyItem> NullableKeyItems => Set<NullableKeyItem>();
+
+        protected override void OnModelCreating(ModelBuilder modelBuilder)
+        {
+            modelBuilder.Entity<KeylessItem>().HasNoKey();
+            modelBuilder.Entity<CompositeKeyItem>().HasKey(e => new { e.PartA, e.PartB });
+            modelBuilder.Entity<ShadowKeyItem>().Property<int>("ShadowId");
+            modelBuilder.Entity<ShadowKeyItem>().HasKey("ShadowId");
+            modelBuilder.Entity<NullableKeyItem>().HasKey(e => e.Id);
+        }
     }
 
     private sealed class CustomTestEvaluator : ISpecificationEvaluator

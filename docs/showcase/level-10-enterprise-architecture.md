@@ -2,61 +2,42 @@
 
 ## Overview
 
-Level 10 demonstrates how the Specification Pattern integrates with Clean Architecture, CQRS, and DDD. All IReadRepository<T> methods are exercised.
+Level 10 demonstrates Clean Architecture layer isolation: pure domain `Specification<T>` rules in Domain, immutable `QuerySpec<T>` / `IReadRepository<T>` contracts in Application, and ORM/SQL adapters in Infrastructure.
 
-## IReadRepository<T> — Complete API
+## `IReadRepository<T>` Contract (`where T : class`)
 
 | Method | Description |
 |---|---|
-| ListAsync(QuerySpec<T>) | All matching entities |
-| ListAsync<TResult>(QuerySpec<T,TResult>) | Typed projections |
-| FirstOrDefaultAsync(QuerySpec<T>) | First match or null |
-| SingleOrDefaultAsync(QuerySpec<T>) | Exactly one or null |
-| GetByIdAsync<TId>(id) | By primary key |
-| CountAsync(QuerySpec<T>) | Scalar count |
-| AnyAsync(QuerySpec<T>) | Existence check |
+| `ListAsync(QuerySpec<T>, CancellationToken)` | Materializes matching entities |
+| `ListAsync<TResult>(QuerySpec<T, TResult>, CancellationToken)` | Materializes typed projections |
+| `FirstOrDefaultAsync(QuerySpec<T>, CancellationToken)` | Returns first match or `null` |
+| `SingleOrDefaultAsync(QuerySpec<T>, CancellationToken)` | Returns single match, `null`, or throws on duplicates |
+| `GetByIdAsync<TId>(TId, CancellationToken)` | Fetches entity by primary key (`AsNoTracking` in EF Core) |
+| `CountAsync(QuerySpec<T>, CancellationToken)` | Counts matching entities (ignoring `Skip`/`Take`/`OrderBy`) |
+| `AnyAsync(QuerySpec<T>, CancellationToken)` | Checks existence of matching entities |
 
-## EfSpecificationEvaluator
+## `EfReadRepository` Registration
 
-`csharp
-// Build IQueryable from QuerySpec
-IQueryable<Customer> query = EfSpecificationEvaluator.GetQuery(dbContext.Customers, spec);
+```csharp
+// Multi-DbContext safe repository registration
+services.AddDbContext<CatalogDbContext>(options =>
+    options.UseNpgsql(connStr).UseSpecification());
 
-// Via interface
-ISpecificationEvaluator evaluator = EfSpecificationEvaluator.Default;
-`
+services.AddSpecificationEntityFramework<CatalogDbContext>();
+services.AddEfReadRepository<CatalogDbContext, Customer>();
+```
 
-## EfReadRepository Variants
+## Typed Projection Pattern
 
-`csharp
-// Single DbContext (simple applications)
-public class CustomerRepository : EfReadRepository<AppDbContext, Customer>
-{
-    public CustomerRepository(AppDbContext context) : base(context) {}
-}
-
-// Two-parameter (multiple DbContexts in one app)
-public class CustomerRepo : EfReadRepository<CatalogDbContext, Customer> { }
-`
-
-## Projection Pattern
-
-`csharp
-var spec = new QuerySpec<Customer, CustomerSummary>()
+```csharp
+var spec = QuerySpec<Customer, CustomerSummary>.Empty
     .Where(c => c.IsActive)
     .OrderByDescending(c => c.TotalPurchases)
-    .Select(c => new CustomerSummary(c.Id, c.Name, c.TotalPurchases));
+    .Select(c => new CustomerSummary(c.Id, c.Name, c.TotalPurchases))
+    .Page(1, 25);
 
-IReadOnlyList<CustomerSummary> summaries = await repo.ListAsync(spec);
-`
-
-## DI Registration Best Practices
-
-| Component | Lifetime | Reason |
-|---|---|---|
-| Specification<T> subclasses | Singleton | Immutable, thread-safe |
-| IReadRepository<T> / EfReadRepository | Scoped | Matches DbContext lifetime |
-| QueryPlanCache | Singleton (static) | Process-wide LRU cache |
+IReadOnlyList<CustomerSummary> summaries = await repo.ListAsync(spec, ct);
+```
 
 ## Running Example
 

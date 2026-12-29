@@ -1,29 +1,25 @@
 // Copyright © Erickson Lopez. MIT License.
-using System;
 using System.Collections.Immutable;
 using Microsoft.CodeAnalysis;
-using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Diagnostics;
 
 namespace EricksonLopez.Specification.Analyzers;
 
 /// <summary>
-/// Detects classes inheriting from Ardalis.Specification to facilitate automated migration to EricksonLopez.Specification.
+/// Detects classes inheriting from <c>Ardalis.Specification</c> to facilitate automated migration to <c>EricksonLopez.Specification</c> (SPEC011).
 /// </summary>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
 public sealed class ArdalisMigrationAnalyzer : DiagnosticAnalyzer
 {
     /// <inheritdoc/>
     public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics =>
-        [SpecificationDiagnosticDescriptors.LegacyArdalisSpecificationDetected];
+        ImmutableArray.Create(SpecificationDiagnosticDescriptors.LegacyArdalisSpecificationDetected);
 
     /// <inheritdoc/>
     public override void Initialize(AnalysisContext context)
     {
-        // Stryker disable once all : Roslyn analyzer lifecycle configuration
         context.ConfigureGeneratedCodeAnalysis(GeneratedCodeAnalysisFlags.None);
-        // Stryker disable once all : Roslyn analyzer lifecycle configuration
         context.EnableConcurrentExecution();
         context.RegisterSymbolAction(AnalyzeNamedType, SymbolKind.NamedType);
     }
@@ -36,16 +32,18 @@ public sealed class ArdalisMigrationAnalyzer : DiagnosticAnalyzer
         while (baseType is not null)
         {
             if (baseType.Name == "Specification" &&
-                baseType.ContainingNamespace.ToString() == "Ardalis.Specification")
+                baseType.ContainingNamespace?.ToDisplayString() == "Ardalis.Specification" &&
+                type.DeclaringSyntaxReferences.Length > 0)
             {
-                var declaration = (ClassDeclarationSyntax)type.DeclaringSyntaxReferences[0].GetSyntax(context.CancellationToken);
-                var diagnostic = Diagnostic.Create(
-                    SpecificationDiagnosticDescriptors.LegacyArdalisSpecificationDetected,
-                    declaration.Identifier.GetLocation(),
-                    type.Name);
+                var syntax = type.DeclaringSyntaxReferences[0].GetSyntax(context.CancellationToken);
+                var location = syntax is ClassDeclarationSyntax declaration
+                    ? declaration.Identifier.GetLocation()
+                    : type.Locations[0];
 
-                context.ReportDiagnostic(diagnostic);
-                // Stryker disable once Statement : Early exit loop optimization
+                context.ReportDiagnostic(Diagnostic.Create(
+                    SpecificationDiagnosticDescriptors.LegacyArdalisSpecificationDetected,
+                    location,
+                    type.Name));
                 return;
             }
 
@@ -53,5 +51,3 @@ public sealed class ArdalisMigrationAnalyzer : DiagnosticAnalyzer
         }
     }
 }
-
-

@@ -1,5 +1,7 @@
 // Copyright © Erickson Lopez. MIT License.
 using System;
+using System.Collections.Generic;
+using System.Text;
 using EricksonLopez.Specification.Sql;
 
 namespace EricksonLopez.Specification.Sqlite;
@@ -14,18 +16,10 @@ namespace EricksonLopez.Specification.Sqlite;
 /// <list type="bullet">
 /// <item>Identifiers are quoted with double-quotes: <c>"table_name"</c></item>
 /// <item>Parameters use the named format: <c>@paramName</c></item>
-/// <item><c>LIMIT n OFFSET m</c> for pagination</item>
+/// <item><c>LIMIT n OFFSET m</c> for pagination (<c>LIMIT -1 OFFSET m</c> when <c>Take</c> is omitted)</item>
 /// <item><c>IN (@p_0, @p_1, ...)</c> for collection membership — parameters are expanded inline</item>
 /// <item><c>LIKE</c> only — no ILIKE (SQLite LIKE is case-insensitive for ASCII by default)</item>
 /// </list>
-/// <para>
-/// Primary use case: integration and unit testing without an external server.
-/// For production use cases, prefer <c>PostgreSqlDialect</c> or <c>MsSqlDialect</c>.
-/// </para>
-/// <para>
-/// <b>Note on case-insensitive LIKE</b>: SQLite's LIKE is case-insensitive for ASCII by default.
-/// Enable <c>PRAGMA case_sensitive_like = ON</c> at the connection level to opt into case-sensitive matching.
-/// </para>
 /// </remarks>
 public sealed class SqliteDialect : SqlDialectBase
 {
@@ -36,11 +30,38 @@ public sealed class SqliteDialect : SqlDialectBase
     public override string DialectName => "SQLite";
 
     /// <inheritdoc/>
-    /// <exception cref="ArgumentException"><paramref name="identifier"/> is <see langword="null"/> or whitespace</exception>
+    /// <exception cref="ArgumentException"><paramref name="identifier"/> is <see langword="null"/>, whitespace, or contains NUL characters.</exception>
     public override string QuoteIdentifier(string identifier)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(identifier);
-        // Stryker disable once String : Quoting empty identifier is rejected by ThrowIfNullOrWhiteSpace
+        RejectNullCharacters(identifier, nameof(identifier));
         return $"\"{identifier.Replace("\"", "\"\"", StringComparison.Ordinal)}\"";
+    }
+
+    /// <inheritdoc/>
+    /// <exception cref="ArgumentNullException"><paramref name="sql"/>, <paramref name="model"/>, or <paramref name="parameters"/> is <see langword="null"/>.</exception>
+    protected override void RenderPagination(StringBuilder sql, QueryModel model, Dictionary<string, object?> parameters)
+    {
+        ArgumentNullException.ThrowIfNull(sql);
+        ArgumentNullException.ThrowIfNull(model);
+        ArgumentNullException.ThrowIfNull(parameters);
+
+        if (model.Take.HasValue)
+        {
+            sql.Append(" LIMIT @_take");
+            parameters["_take"] = model.Take.Value;
+
+            if (model.Skip.HasValue)
+            {
+                sql.Append(" OFFSET @_skip");
+                parameters["_skip"] = model.Skip.Value;
+            }
+        }
+        else if (model.Skip.HasValue)
+        {
+            // SQLite requires a LIMIT clause before OFFSET; LIMIT -1 returns all remaining rows
+            sql.Append(" LIMIT -1 OFFSET @_skip");
+            parameters["_skip"] = model.Skip.Value;
+        }
     }
 }

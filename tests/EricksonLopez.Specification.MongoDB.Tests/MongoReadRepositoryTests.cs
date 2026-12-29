@@ -76,11 +76,14 @@ public sealed class MongoReadRepositoryTests
 
         var count = await repository.CountAsync(spec, cts.Token);
 
-        count.Should().Be(15L);
+        count.Should().Be(15);
         await collection.Received(1).CountDocumentsAsync(
             Arg.Any<FilterDefinition<TestDocument>>(),
             Arg.Any<CountOptions>(),
             cts.Token);
+
+        var longCount = await repository.LongCountAsync(spec, cts.Token);
+        longCount.Should().Be(15L);
     }
 
     [Fact]

@@ -17,10 +17,7 @@ public sealed class ConcurrencyCustomer
     public bool IsActive { get; init; }
 }
 
-[CollectionDefinition("ConcurrencyTestCollection", DisableParallelization = true)]
-public sealed class ConcurrencyTestCollection { }
-
-[Collection("ConcurrencyTestCollection")]
+[Collection("ExpressionCompilationCacheCollection")]
 public sealed class ConcurrencyAuditTests : IDisposable
 {
     public ConcurrencyAuditTests()
@@ -40,7 +37,7 @@ public sealed class ConcurrencyAuditTests : IDisposable
     [InlineData(100)]
     [InlineData(1_000)]
     [InlineData(10_000)]
-    public void ConcurrentEvaluations_ProducesConsistentResults(int iterations)
+    public void ConcurrentEvaluations_ParallelThreads_ProducesConsistentResults(int iterations)
     {
         var spec = Spec.For<ConcurrencyCustomer>(c => c.IsActive && c.Id > 5);
         var valid = new ConcurrencyCustomer { Id = 10, IsActive = true };
@@ -57,7 +54,7 @@ public sealed class ConcurrencyAuditTests : IDisposable
     [InlineData(10)]
     [InlineData(100)]
     [InlineData(1_000)]
-    public void ConcurrentQueryPlanCache_AccessDoesNotCorruptState(int operations)
+    public void ConcurrentQueryPlanCache_ParallelReads_DoesNotCorruptState(int operations)
     {
         var translator = new QuerySpecTranslator<ConcurrencyCustomer>("customers");
 

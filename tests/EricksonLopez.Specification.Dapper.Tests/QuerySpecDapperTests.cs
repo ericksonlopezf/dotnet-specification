@@ -379,6 +379,145 @@ public sealed class QuerySpecDapperExtensionsTests
     }
 
     #endregion
+
+    #region QuerySingleOrDefaultAsync & Distinct CountAsync Tests
+
+    [Fact]
+    public async Task QuerySingleOrDefaultAsync_NullArguments_ThrowsArgumentNullException()
+    {
+        var conn = new FakeDbConnection();
+        var spec = QuerySpec<Customer>.Empty;
+
+        var act1 = () => QuerySpecDapperExtensions.QuerySingleOrDefaultAsync<Customer>(null!, null!, null!, null!);
+        (await act1.Should().ThrowAsync<ArgumentNullException>()).Which.ParamName.Should().Be("connection");
+
+        var act2 = () => QuerySpecDapperExtensions.QuerySingleOrDefaultAsync<Customer>(conn, null!, null!, null!);
+        (await act2.Should().ThrowAsync<ArgumentNullException>()).Which.ParamName.Should().Be("spec");
+
+        var act3 = () => QuerySpecDapperExtensions.QuerySingleOrDefaultAsync<Customer>(conn, spec, null!, null!);
+        (await act3.Should().ThrowAsync<ArgumentNullException>()).Which.ParamName.Should().Be("translator");
+
+        var act4 = () => QuerySpecDapperExtensions.QuerySingleOrDefaultAsync<Customer>(conn, spec, _translator, null!);
+        (await act4.Should().ThrowAsync<ArgumentNullException>()).Which.ParamName.Should().Be("dialect");
+    }
+
+    [Fact]
+    public async Task QuerySingleOrDefaultAsync_SpecWithoutTake_CapsAtLimit2AndPropagatesContext()
+    {
+        var rows = new List<Dictionary<string, object?>>
+        {
+            new() { ["Id"] = 1, ["Name"] = "Alice", ["IsActive"] = true, ["CreditLimit"] = 5000m }
+        };
+
+        var conn = new FakeDbConnection { DataReaderRows = rows };
+        var spec = QuerySpec<Customer>.Empty.Where(c => c.IsActive);
+        var tx = new FakeDbTransaction(conn);
+        using var cts = new CancellationTokenSource();
+
+        var result = await conn.QuerySingleOrDefaultAsync(spec, _translator, _dialect, tx, 25, cts.Token);
+
+        result.Should().NotBeNull();
+        result!.Name.Should().Be("Alice");
+        conn.LastCommand.Should().NotBeNull();
+        conn.LastCommand!.CommandText.Should().Contain("LIMIT @_take");
+        conn.LastCommand.Parameters["_take"].Value.Should().Be(2);
+        conn.LastCommand.Transaction.Should().BeSameAs(tx);
+        conn.LastCommand.CommandTimeout.Should().Be(25);
+    }
+
+    [Theory]
+    [InlineData(1, 1)]
+    [InlineData(2, 2)]
+    [InlineData(5, 2)]
+    public async Task QuerySingleOrDefaultAsync_ExplicitTakeBoundaries_PreservesUpTo2AndCapsAbove2(int inputTake, int expectedTake)
+    {
+        var conn = new FakeDbConnection { DataReaderRows = [] };
+        var spec = QuerySpec<Customer>.Empty.Where(c => c.IsActive).Take(inputTake);
+
+        var result = await conn.QuerySingleOrDefaultAsync(spec, _translator, _dialect);
+
+        result.Should().BeNull();
+        conn.LastCommand.Should().NotBeNull();
+        conn.LastCommand!.Parameters["_take"].Value.Should().Be(expectedTake);
+    }
+
+    [Fact]
+    public async Task QuerySingleOrDefaultAsync_MultipleMatches_ThrowsInvalidOperationException()
+    {
+        var rows = new List<Dictionary<string, object?>>
+        {
+            new() { ["Id"] = 1, ["Name"] = "Alice", ["IsActive"] = true, ["CreditLimit"] = 5000m },
+            new() { ["Id"] = 2, ["Name"] = "Bob", ["IsActive"] = true, ["CreditLimit"] = 3000m }
+        };
+        var conn = new FakeDbConnection { DataReaderRows = rows };
+        var spec = QuerySpec<Customer>.Empty.Where(c => c.IsActive);
+
+        var act = () => conn.QuerySingleOrDefaultAsync(spec, _translator, _dialect);
+
+        await act.Should().ThrowAsync<InvalidOperationException>();
+    }
+
+    [Fact]
+    public async Task QuerySingleOrDefaultAsync_WithCancelledToken_ThrowsOperationCanceledException()
+    {
+        var conn = new FakeDbConnection();
+        var spec = QuerySpec<Customer>.Empty.Where(c => c.IsActive);
+        using var cts = new CancellationTokenSource();
+        cts.Cancel();
+
+        var act = () => conn.QuerySingleOrDefaultAsync(spec, _translator, _dialect, cancellationToken: cts.Token);
+
+        await act.Should().ThrowAsync<OperationCanceledException>();
+    }
+
+    [Fact]
+    public async Task CountAsync_WithDistinct_RendersDistinctSubquery()
+    {
+        var conn = new FakeDbConnection { ScalarResult = 7 };
+        var spec = QuerySpec<Customer>.Empty.Where(c => c.IsActive).Distinct();
+
+        var count = await conn.CountAsync(spec, _translator, _dialect);
+
+        count.Should().Be(7);
+        conn.LastCommand.Should().NotBeNull();
+        conn.LastCommand!.CommandText.Should().Contain("SELECT COUNT(*) FROM (SELECT DISTINCT");
+    }
+
+    [Fact]
+    public void AnyAsync_CapturedSyncContext_DoesNotCaptureSynchronizationContext()
+    {
+        var conn = new FakeDbConnection { ScalarResult = 1, YieldOnAsync = true };
+        var spec = QuerySpec<Customer>.Empty.Where(c => c.IsActive);
+        var previous = SynchronizationContext.Current;
+        var trackingCtx = new TrackingSynchronizationContext();
+
+        try
+        {
+            SynchronizationContext.SetSynchronizationContext(trackingCtx);
+            var task = conn.AnyAsync(spec, _translator, _dialect);
+            var exists = task.GetAwaiter().GetResult();
+            exists.Should().BeTrue();
+            trackingCtx.PostCount.Should().Be(0);
+        }
+        finally
+        {
+            SynchronizationContext.SetSynchronizationContext(previous);
+        }
+    }
+
+    private sealed class TrackingSynchronizationContext : SynchronizationContext
+    {
+        private int _postCount;
+        public int PostCount => Volatile.Read(ref _postCount);
+
+        public override void Post(SendOrPostCallback d, object? state)
+        {
+            Interlocked.Increment(ref _postCount);
+            ThreadPool.QueueUserWorkItem(_ => d(state));
+        }
+    }
+
+    #endregion
 }
 
 

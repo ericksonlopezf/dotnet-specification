@@ -1,7 +1,6 @@
 // Copyright © Erickson Lopez. MIT License.
 using System;
 using System.Linq;
-using EricksonLopez.Specification;
 using EricksonLopez.Specification.Linq;
 using Microsoft.EntityFrameworkCore;
 
@@ -24,11 +23,10 @@ public class EfSpecificationEvaluator : ISpecificationEvaluator
     /// <param name="source">The source queryable.</param>
     /// <param name="specification">The query specification.</param>
     /// <returns>The modified queryable ready for execution.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="source"/> or <paramref name="specification"/> is <see langword="null"/>.</exception>
     public static IQueryable<T> GetQuery<T>(IQueryable<T> source, QuerySpec<T> specification)
     {
-        // Stryker disable once Statement : Delegated null validation to QuerySpecLinqExtensions.Apply
         ArgumentNullException.ThrowIfNull(source);
-        // Stryker disable once Statement : Delegated null validation to QuerySpecLinqExtensions.Apply
         ArgumentNullException.ThrowIfNull(specification);
 
         var query = source.Apply(specification);
@@ -49,11 +47,11 @@ public class EfSpecificationEvaluator : ISpecificationEvaluator
     /// <param name="source">The source queryable.</param>
     /// <param name="specification">The projected query specification.</param>
     /// <returns>The modified queryable projected to <typeparamref name="TResult"/>.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="source"/> or <paramref name="specification"/> is <see langword="null"/>.</exception>
+    /// <exception cref="InvalidOperationException"><paramref name="specification"/> does not define a projection selector.</exception>
     public static IQueryable<TResult> GetQuery<T, TResult>(IQueryable<T> source, QuerySpec<T, TResult> specification)
     {
-        // Stryker disable once Statement : Delegated null validation to QuerySpecLinqExtensions.Apply
         ArgumentNullException.ThrowIfNull(source);
-        // Stryker disable once Statement : Delegated null validation to QuerySpecLinqExtensions.Apply
         ArgumentNullException.ThrowIfNull(specification);
 
         var query = source.Apply(specification);
@@ -74,6 +72,3 @@ public class EfSpecificationEvaluator : ISpecificationEvaluator
     IQueryable<TResult> ISpecificationEvaluator.GetQuery<T, TResult>(IQueryable<T> source, QuerySpec<T, TResult> specification)
         => GetQuery(source, specification);
 }
-
-
-

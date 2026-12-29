@@ -30,6 +30,12 @@
     <ProjectReference Include="..\..\src\EricksonLopez.Specification\EricksonLopez.Specification.csproj" />
     <ProjectReference Include="..\..\src\EricksonLopez.Specification.Linq\EricksonLopez.Specification.Linq.csproj" />
     <ProjectReference Include="..\..\src\EricksonLopez.Specification.Sql\EricksonLopez.Specification.Sql.csproj" />
+    <ProjectReference Include="..\..\src\EricksonLopez.Specification.PostgreSql\EricksonLopez.Specification.PostgreSql.csproj" />
+    <ProjectReference Include="..\..\src\EricksonLopez.Specification.MsSql\EricksonLopez.Specification.MsSql.csproj" />
+    <ProjectReference Include="..\..\src\EricksonLopez.Specification.MySql\EricksonLopez.Specification.MySql.csproj" />
+    <ProjectReference Include="..\..\src\EricksonLopez.Specification.MariaDb\EricksonLopez.Specification.MariaDb.csproj" />
+    <ProjectReference Include="..\..\src\EricksonLopez.Specification.Sqlite\EricksonLopez.Specification.Sqlite.csproj" />
+    <ProjectReference Include="..\..\src\EricksonLopez.Specification.Oracle\EricksonLopez.Specification.Oracle.csproj" />
     <ProjectReference Include="..\..\src\EricksonLopez.Specification.Result\EricksonLopez.Specification.Result.csproj" />
   </ItemGroup>
 

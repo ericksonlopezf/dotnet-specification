@@ -24,6 +24,8 @@ See [Level4_AdvancedIntegration.cs](../../samples/Showcase/Levels/Level4_Advance
 5. QuerySpec<T,TResult> with .Select() projection
 6. SeekAfter / SeekBefore keyset pagination with WithCursor
 7. TagWith() for diagnostic query labeling
+8. Compile-time `[Spec]` & `[SpecColumnResolver]` (`EricksonLopez.Specification.Generators`) and `SPEC001`–`SPEC013` / `SPEC100` analyzers (`EricksonLopez.Specification.Analyzers`)
+9. Schema-qualified `QuerySpecTranslator<Customer>("customers", CustomerSnakeCaseResolver.Instance, schemaName: "sales")`
 
 ## Supported Expressions
 

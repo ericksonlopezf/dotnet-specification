@@ -40,6 +40,8 @@ public sealed class PostgreSqlFixture : IAsyncLifetime
             return;
         }
 
+        bool isCi = string.Equals(Environment.GetEnvironmentVariable("CI"), "true", StringComparison.OrdinalIgnoreCase);
+
         var envConn = Environment.GetEnvironmentVariable("SPEC_INTEGRATION_PG_CONNSTR");
         if (!string.IsNullOrWhiteSpace(envConn))
         {
@@ -68,8 +70,13 @@ public sealed class PostgreSqlFixture : IAsyncLifetime
                     await _container.StartAsync().ConfigureAwait(false);
                     _connectionString = _container.GetConnectionString();
                 }
-                catch (Exception)
+                catch (Exception ex)
                 {
+                    if (isCi)
+                    {
+                        throw new InvalidOperationException("PostgreSQL integration container failed to start in CI.", ex);
+                    }
+
                     IsAvailable = false;
                     return;
                 }
@@ -83,8 +90,13 @@ public sealed class PostgreSqlFixture : IAsyncLifetime
             await SetupSchemaAsync(connection).ConfigureAwait(false);
             IsAvailable = true;
         }
-        catch (Exception)
+        catch (Exception ex)
         {
+            if (isCi)
+            {
+                throw new InvalidOperationException("PostgreSQL integration schema initialization failed in CI.", ex);
+            }
+
             IsAvailable = false;
         }
     }

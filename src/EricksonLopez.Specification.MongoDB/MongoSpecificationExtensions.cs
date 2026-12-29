@@ -3,7 +3,6 @@ using System;
 using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
-using EricksonLopez.Specification;
 using MongoDB.Driver;
 
 namespace EricksonLopez.Specification.MongoDB;
@@ -21,23 +20,19 @@ public static class MongoSpecificationExtensions
     /// <param name="specification">The query specification.</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>A list of matching documents.</returns>
-    /// <exception cref="ArgumentNullException"><paramref name="collection"/> or <paramref name="specification"/> is <see langword="null"/></exception>
+    /// <exception cref="ArgumentNullException"><paramref name="collection"/> or <paramref name="specification"/> is <see langword="null"/>.</exception>
+    /// <exception cref="NotSupportedException"><paramref name="specification"/> has <see cref="QuerySpec{T}.IsDistinct"/> enabled.</exception>
     public static async Task<List<TDocument>> FindAsync<TDocument>(
         this IMongoCollection<TDocument> collection,
         QuerySpec<TDocument> specification,
         CancellationToken cancellationToken = default)
     {
-        // Stryker disable once Statement : Delegated null validation to collection.Find
         ArgumentNullException.ThrowIfNull(collection);
-        // Stryker disable once Statement : Delegated null validation to MongoSpecificationEvaluator.GetFilter
         ArgumentNullException.ThrowIfNull(specification);
 
-        var filter = MongoSpecificationEvaluator.GetFilter(specification);
-        var findFluent = collection.Find(filter).ApplySpecification(specification);
+        var findFluent = collection.Find(specification);
 
-        // Stryker disable once Boolean : Library best practice ConfigureAwait(false) prevents synchronization context capture
         using var cursor = await findFluent.ToCursorAsync(cancellationToken).ConfigureAwait(false);
-        // Stryker disable once Boolean : Library best practice ConfigureAwait(false) prevents synchronization context capture
         return await cursor.ToListAsync(cancellationToken).ConfigureAwait(false);
     }
 
@@ -48,46 +43,52 @@ public static class MongoSpecificationExtensions
     /// <param name="collection">The Mongo collection.</param>
     /// <param name="specification">The query specification.</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
-    /// <returns>The matching document, or <see langword="null"/> if not found.</returns>
-    /// <exception cref="ArgumentNullException"><paramref name="collection"/> or <paramref name="specification"/> is <see langword="null"/></exception>
+    /// <returns>The matching document, or <see langword="default"/> if not found.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="collection"/> or <paramref name="specification"/> is <see langword="null"/>.</exception>
+    /// <exception cref="NotSupportedException"><paramref name="specification"/> has <see cref="QuerySpec{T}.IsDistinct"/> enabled.</exception>
     public static async Task<TDocument?> FirstOrDefaultAsync<TDocument>(
         this IMongoCollection<TDocument> collection,
         QuerySpec<TDocument> specification,
         CancellationToken cancellationToken = default)
     {
-        // Stryker disable once Statement : Delegated null validation to collection.Find
         ArgumentNullException.ThrowIfNull(collection);
-        // Stryker disable once Statement : Delegated null validation to MongoSpecificationEvaluator.GetFilter
         ArgumentNullException.ThrowIfNull(specification);
 
-        var filter = MongoSpecificationEvaluator.GetFilter(specification);
-        var findFluent = collection.Find(filter).ApplySpecification(specification);
+        var effectiveSpec = specification.TakeCount.HasValue ? specification : specification.Take(1);
+        var findFluent = collection.Find(effectiveSpec);
 
-        // Stryker disable once Boolean : Library best practice ConfigureAwait(false) prevents synchronization context capture
         return await findFluent.FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>
-    /// Counts documents matching the specified specification asynchronously.
+    /// Counts documents matching the specified specification's filter criteria asynchronously.
     /// </summary>
     /// <typeparam name="TDocument">The document type.</typeparam>
     /// <param name="collection">The Mongo collection.</param>
     /// <param name="specification">The query specification.</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>The total count of matching documents.</returns>
-    /// <exception cref="ArgumentNullException"><paramref name="collection"/> or <paramref name="specification"/> is <see langword="null"/></exception>
+    /// <exception cref="ArgumentNullException"><paramref name="collection"/> or <paramref name="specification"/> is <see langword="null"/>.</exception>
+    /// <exception cref="NotSupportedException"><paramref name="specification"/> has <see cref="QuerySpec{T}.IsDistinct"/> enabled.</exception>
     public static async Task<long> CountDocumentsAsync<TDocument>(
         this IMongoCollection<TDocument> collection,
         QuerySpec<TDocument> specification,
         CancellationToken cancellationToken = default)
     {
-        // Stryker disable once Statement : Delegated null validation to collection.CountDocumentsAsync
         ArgumentNullException.ThrowIfNull(collection);
-        // Stryker disable once Statement : Delegated null validation to MongoSpecificationEvaluator.GetFilter
         ArgumentNullException.ThrowIfNull(specification);
 
-        var filter = MongoSpecificationEvaluator.GetFilter(specification);
-        // Stryker disable once Boolean : Library best practice ConfigureAwait(false) prevents synchronization context capture
-        return await collection.CountDocumentsAsync(filter, cancellationToken: cancellationToken).ConfigureAwait(false);
+        if (specification.IsDistinct)
+        {
+            throw new NotSupportedException(
+                "Distinct document counts are not supported by MongoDB CountDocumentsAsync. Use an aggregation pipeline instead.");
+        }
+
+        var filter = MongoSpecificationEvaluator.GetCriteriaOnlyFilter(specification);
+        CountOptions? options = string.IsNullOrWhiteSpace(specification.Tag)
+            ? null
+            : new CountOptions { Comment = specification.Tag };
+
+        return await collection.CountDocumentsAsync(filter, options, cancellationToken).ConfigureAwait(false);
     }
 }

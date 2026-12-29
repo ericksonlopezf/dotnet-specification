@@ -377,5 +377,65 @@ public sealed class SpecificationDapperExtensionsTests
         await act.Should().ThrowAsync<OperationCanceledException>();
     }
 
+    [Fact]
+    public async Task QueryAsync_WhenTransactionNull_ThrowsInvalidOperationException()
+    {
+        var uow = Substitute.For<IUnitOfWork>();
+        uow.Transaction.Returns((IDbTransaction?)null);
+
+        var spec = new QuerySpec<Product>();
+        var translator = new QuerySpecTranslator<Product>("Products");
+
+        Func<Task> act = async () => await uow.QueryAsync(spec, translator, _dialect);
+        await act.Should().ThrowExactlyAsync<InvalidOperationException>()
+            .WithMessage("The UnitOfWork has no active transaction.");
+    }
+
+    [Fact]
+    public async Task QuerySingleOrDefaultAsync_WithMatchingRow_ReturnsSingleEntity()
+    {
+        var fakeConn = new FakeDbConnection
+        {
+            DataReaderRows =
+            [
+                new() { ["Id"] = 1, ["Name"] = "Laptop", ["IsActive"] = true, ["Price"] = 1200m }
+            ]
+        };
+        var fakeTx = new FakeDbTransaction(fakeConn);
+        var uow = Substitute.For<IUnitOfWork>();
+        uow.Transaction.Returns(fakeTx);
+
+        var spec = new QuerySpec<Product>().Where(p => p.Id == 1);
+        var translator = new QuerySpecTranslator<Product>("Products");
+
+        var result = await uow.QuerySingleOrDefaultAsync(spec, translator, _dialect, commandTimeout: 30);
+
+        result.Should().NotBeNull();
+        result!.Id.Should().Be(1);
+        result.Name.Should().Be("Laptop");
+        fakeConn.LastCommand.Should().NotBeNull();
+        fakeConn.LastCommand!.CommandTimeout.Should().Be(30);
+        fakeConn.LastCommand.Transaction.Should().BeSameAs(fakeTx);
+    }
+
+    [Fact]
+    public async Task AnyAsync_ValidSpecification_ReturnsBooleanResult()
+    {
+        var fakeConn = new FakeDbConnection { ScalarResult = 1 };
+        var fakeTx = new FakeDbTransaction(fakeConn);
+        var uow = Substitute.For<IUnitOfWork>();
+        uow.Transaction.Returns(fakeTx);
+
+        var spec = new QuerySpec<Product>().Where(p => p.IsActive);
+        var translator = new QuerySpecTranslator<Product>("Products");
+
+        var exists = await uow.AnyAsync(spec, translator, _dialect, commandTimeout: 20);
+
+        exists.Should().BeTrue();
+        fakeConn.LastCommand.Should().NotBeNull();
+        fakeConn.LastCommand!.CommandTimeout.Should().Be(20);
+        fakeConn.LastCommand.Transaction.Should().BeSameAs(fakeTx);
+    }
+
     #endregion
 }

@@ -28,127 +28,137 @@ public sealed class QuerySpecDapperPostgreSqlIntegrationTests
         return await _fixture.CreateConnectionAsync();
     }
 
-    [Fact]
-    public async Task QueryAsync_ExecutesAndReturnsResults()
+    [SkippableFact]
+    public async Task QueryAsync_FilteredAndOrdered_ExecutesAndReturnsResults()
     {
-        // Arrange
         var spec = QuerySpec<Customer>.Empty
             .Where(c => c.IsActive)
             .OrderByDescending(c => c.TotalPurchases);
 
         await using var connection = await GetConnectionAsync();
-        if (connection is null) return;
+        Skip.If(connection is null, "PostgreSQL database is not available.");
 
-        // Act
         var results = await connection.QueryAsync(spec, _translator, _dialect);
         var list = results.ToList();
 
-        // Assert
         list.Should().HaveCount(4);
         list[0].Name.Should().Be("Eve");
         list[1].Name.Should().Be("Charlie");
     }
 
-    [Fact]
-    public async Task QueryFirstOrDefaultAsync_ReturnsFirstResult()
+    [SkippableFact]
+    public async Task QueryFirstOrDefaultAsync_MatchingRows_ReturnsFirstResult()
     {
-        // Arrange
         var spec = QuerySpec<Customer>.Empty
             .Where(c => c.IsActive)
             .OrderByDescending(c => c.TotalPurchases);
 
         await using var connection = await GetConnectionAsync();
-        if (connection is null) return;
+        Skip.If(connection is null, "PostgreSQL database is not available.");
 
-        // Act
         var result = await connection.QueryFirstOrDefaultAsync(spec, _translator, _dialect);
 
-        // Assert
         result.Should().NotBeNull();
         result!.IsActive.Should().BeTrue();
         result.Name.Should().Be("Eve");
     }
 
-    [Fact]
-    public async Task QueryFirstOrDefaultAsync_ReturnsDefaultWhenNoMatch()
+    [SkippableFact]
+    public async Task QueryFirstOrDefaultAsync_NoMatchingRows_ReturnsDefault()
     {
-        // Arrange
         var spec = QuerySpec<Customer>.Empty.Where(c => c.Name == "NonExistent");
 
         await using var connection = await GetConnectionAsync();
-        if (connection is null) return;
+        Skip.If(connection is null, "PostgreSQL database is not available.");
 
-        // Act
         var result = await connection.QueryFirstOrDefaultAsync(spec, _translator, _dialect);
 
-        // Assert
         result.Should().BeNull();
     }
 
-    [Fact]
-    public async Task CountAsync_ReturnsCorrectCount()
+    [SkippableFact]
+    public async Task CountAsync_IgnoresPaginationAndOrdering_ReturnsTotalFilteredCount()
     {
-        // Arrange
-        var spec = QuerySpec<Customer>.Empty.Where(c => c.IsActive);
+        var spec = QuerySpec<Customer>.Empty
+            .Where(c => c.IsActive)
+            .OrderBy(c => c.Id)
+            .Page(1, 2);
 
         await using var connection = await GetConnectionAsync();
-        if (connection is null) return;
+        Skip.If(connection is null, "PostgreSQL database is not available.");
 
-        // Act
         var count = await connection.CountAsync(spec, _translator, _dialect);
 
-        // Assert
         count.Should().Be(4);
     }
 
-    [Fact]
-    public async Task AnyAsync_ReturnsTrueWhenMatchesExist()
+    [SkippableFact]
+    public async Task AnyAsync_MatchingRows_ReturnsTrue()
     {
-        // Arrange
         var spec = QuerySpec<Customer>.Empty.Where(c => c.IsActive);
 
         await using var connection = await GetConnectionAsync();
-        if (connection is null) return;
+        Skip.If(connection is null, "PostgreSQL database is not available.");
 
-        // Act
         var exists = await connection.AnyAsync(spec, _translator, _dialect);
 
-        // Assert
         exists.Should().BeTrue();
     }
 
-    [Fact]
-    public async Task AnyAsync_ReturnsFalseWhenNoMatches()
+    [SkippableFact]
+    public async Task AnyAsync_NoMatchingRows_ReturnsFalse()
     {
-        // Arrange
         var spec = QuerySpec<Customer>.Empty.Where(c => c.Name == "NonExistent");
 
         await using var connection = await GetConnectionAsync();
-        if (connection is null) return;
+        Skip.If(connection is null, "PostgreSQL database is not available.");
 
-        // Act
         var exists = await connection.AnyAsync(spec, _translator, _dialect);
 
-        // Assert
         exists.Should().BeFalse();
     }
 
-    [Fact]
+    [SkippableFact]
     public async Task QueryAsync_WithTransaction_ExecutesSuccessfully()
     {
-        // Arrange
         var spec = QuerySpec<Customer>.Empty.Where(c => c.IsActive);
 
         await using var connection = await GetConnectionAsync();
-        if (connection is null) return;
+        Skip.If(connection is null, "PostgreSQL database is not available.");
 
         using var transaction = await connection.BeginTransactionAsync();
 
-        // Act
         var results = await connection.QueryAsync(spec, _translator, _dialect, transaction);
 
-        // Assert
         results.Should().HaveCount(4);
         await transaction.CommitAsync();
+    }
+
+    [SkippableFact]
+    public async Task QueryAsync_ListContainsAndScalarInRangeAndSeekBefore_ExecuteCleanlyInLivePostgreSql()
+    {
+        await using var connection = await GetConnectionAsync();
+        Skip.If(connection is null, "PostgreSQL database is not available.");
+
+        // SPEC-AUD-0006: List<string> (non-array IEnumerable<T>) normalized to string[] for = ANY(@p1)
+        var allowedRegions = new System.Collections.Generic.List<string> { "US" };
+        // SPEC-AUD-0023: InRange on scalar DECIMAL column translates to B-Tree >= AND <=
+        var spec = QuerySpec<Customer>.Empty
+            .Where(c => allowedRegions.Contains(c.Region) && c.TotalPurchases.InRange(1000m, 4000m))
+            .OrderBy(c => c.Id);
+
+        var list = (await connection.QueryAsync(spec, _translator, _dialect)).ToList();
+        list.Should().HaveCount(2);
+        list.Select(c => c.Name).Should().ContainInOrder("Alice", "Charlie");
+
+        // SPEC-AUD-0018: SeekBefore orders descending so the immediately preceding window is returned
+        var backwardSpec = QuerySpec<Customer>.Empty
+            .OrderBy(c => c.Id)
+            .SeekBefore(c => c.Id, 5, 2);
+
+        var backwardList = (await connection.QueryAsync(backwardSpec, _translator, _dialect)).ToList();
+        backwardList.Should().HaveCount(2);
+        backwardList[0].Id.Should().Be(4);
+        backwardList[1].Id.Should().Be(3);
     }
 }

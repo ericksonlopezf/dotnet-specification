@@ -13,7 +13,7 @@ namespace EricksonLopez.Specification.Analyzers.Tests;
 public sealed class SpecificationMutableStateAnalyzerTests
 {
     [Fact]
-    public void Descriptor_HasCorrectIdAndSeverity()
+    public void Descriptor_Metadata_HasCorrectIdAndSeverity()
     {
         var descriptor = SpecificationDiagnosticDescriptors.MutableStateInSpecification;
         descriptor.Id.Should().Be("SPEC002");
@@ -54,14 +54,33 @@ public sealed class SpecificationMutableStateAnalyzerTests
     }
 
     [Fact]
-    public async Task Analyzer_StaticField_NoDiagnostic()
+    public async Task Analyzer_MutableStaticField_ReportsDiagnostic()
+    {
+        var code = """
+            
+            public sealed class InvalidSpec : Specification<string>
+            {
+                private static int {|#0:_age|};
+                public override System.Linq.Expressions.Expression<System.Func<string, bool>> BuildExpression() => x => true;
+            }
+            """;
+
+        var expected = new DiagnosticResult("SPEC002", DiagnosticSeverity.Warning)
+            .WithLocation(0)
+            .WithArguments("_age", "InvalidSpec");
+
+        await AnalyzerTestHelper.VerifyAnalyzerAsync<SpecificationMutableStateAnalyzer>(code, expected);
+    }
+
+    [Fact]
+    public async Task Analyzer_StaticReadOnlyField_NoDiagnostic()
     {
         var code = """
             
             public sealed class ValidSpec : Specification<string>
             {
-                private static int _age;
-                public override System.Linq.Expressions.Expression<System.Func<string, bool>> BuildExpression() => x => true;
+                private static readonly int DefaultAge = 18;
+                public override System.Linq.Expressions.Expression<System.Func<string, bool>> BuildExpression() => x => x.Length > DefaultAge;
             }
             """;
 
@@ -69,14 +88,33 @@ public sealed class SpecificationMutableStateAnalyzerTests
     }
 
     [Fact]
-    public async Task Analyzer_PropertyWithPrivateSetter_NoDiagnostic()
+    public async Task Analyzer_PropertyWithPrivateSetter_ReportsDiagnostic()
+    {
+        var code = """
+            
+            public sealed class InvalidSpec : Specification<string>
+            {
+                public int {|#0:Age|} { get; private set; }
+                public override System.Linq.Expressions.Expression<System.Func<string, bool>> BuildExpression() => x => true;
+            }
+            """;
+
+        var expected = new DiagnosticResult("SPEC002", DiagnosticSeverity.Warning)
+            .WithLocation(0)
+            .WithArguments("Age", "InvalidSpec");
+
+        await AnalyzerTestHelper.VerifyAnalyzerAsync<SpecificationMutableStateAnalyzer>(code, expected);
+    }
+
+    [Fact]
+    public async Task Analyzer_PropertyWithInitSetter_NoDiagnostic()
     {
         var code = """
             
             public sealed class ValidSpec : Specification<string>
             {
-                public int Age { get; private set; }
-                public override System.Linq.Expressions.Expression<System.Func<string, bool>> BuildExpression() => x => true;
+                public int Age { get; init; }
+                public override System.Linq.Expressions.Expression<System.Func<string, bool>> BuildExpression() => x => x.Length > Age;
             }
             """;
 
@@ -152,18 +190,42 @@ public sealed class SpecificationMutableStateAnalyzerTests
     }
 
     [Fact]
-    public async Task Analyzer_StaticProperty_NoDiagnostic()
+    public async Task Analyzer_MutableStaticProperty_ReportsDiagnostic()
     {
         var code = """
             
-            public sealed class ValidSpec : Specification<string>
+            public sealed class InvalidSpec : Specification<string>
             {
-                public static int Age { get; set; }
+                public static int {|#0:Age|} { get; set; }
                 public override System.Linq.Expressions.Expression<System.Func<string, bool>> BuildExpression() => x => true;
             }
             """;
 
-        await AnalyzerTestHelper.VerifyAnalyzerAsync<SpecificationMutableStateAnalyzer>(code);
+        var expected = new DiagnosticResult("SPEC002", DiagnosticSeverity.Warning)
+            .WithLocation(0)
+            .WithArguments("Age", "InvalidSpec");
+
+        await AnalyzerTestHelper.VerifyAnalyzerAsync<SpecificationMutableStateAnalyzer>(code, expected);
+    }
+
+    [Fact]
+    public async Task Analyzer_ReadOnlyMutableCollectionField_ReportsDiagnostic()
+    {
+        var code = """
+            using System.Collections.Generic;
+
+            public sealed class InvalidSpec : Specification<string>
+            {
+                private readonly List<string> {|#0:_tags|} = new();
+                public override System.Linq.Expressions.Expression<System.Func<string, bool>> BuildExpression() => x => _tags.Contains(x);
+            }
+            """;
+
+        var expected = new DiagnosticResult("SPEC002", DiagnosticSeverity.Warning)
+            .WithLocation(0)
+            .WithArguments("_tags", "InvalidSpec");
+
+        await AnalyzerTestHelper.VerifyAnalyzerAsync<SpecificationMutableStateAnalyzer>(code, expected);
     }
 
     [Fact]

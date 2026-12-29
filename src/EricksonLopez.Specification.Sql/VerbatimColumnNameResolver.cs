@@ -14,7 +14,7 @@ public sealed class VerbatimColumnNameResolver : IColumnNameResolver
     private VerbatimColumnNameResolver() { }
 
     /// <inheritdoc/>
-    /// <exception cref="ArgumentException"><paramref name="propertyName"/> is <see langword="null"/> or whitespace</exception>
+    /// <exception cref="ArgumentException"><paramref name="propertyName"/> is <see langword="null"/> or whitespace.</exception>
     public string Resolve(string propertyName)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(propertyName);

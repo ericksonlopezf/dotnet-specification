@@ -8,7 +8,7 @@
 
 ## 1. Why AOT Matters for Specification Libraries
 
-Native AOT compilation (in .NET 8, 9, 10) produces fully self-contained, pre-compiled native binaries without a JIT compiler. This brings instantaneous startup times and minimal memory footprint (ideal for AWS Lambda, Azure Functions, microservices, containerized workloads, and edge computing).
+Native AOT compilation in .NET 10 produces fully self-contained, pre-compiled native binaries without a JIT compiler. This brings instantaneous startup times and minimal memory footprint (ideal for AWS Lambda, Azure Functions, microservices, containerized workloads, and edge computing).
 
 However, Native AOT imposes two strict architectural constraints:
 1. **No runtime code generation**: `Expression.Compile()`, `System.Reflection.Emit`, and dynamic IL emit are prohibited at runtime.
@@ -41,7 +41,7 @@ The table below outlines the exact node type support in `ExpressionInterpreter`:
 | `UnaryExpression` (Convert) | `(decimal)c.Id` | ✅ **YES** | `Convert.ChangeType` with InvariantCulture |
 | `ConditionalExpression` | `c.IsActive ? c.Points > 10 : c.Id == 1` | ✅ **YES** | Ternary conditional branch evaluation |
 | `TypeBinaryExpression` | `c is Customer` | ✅ **YES** | `ExpressionType.TypeIs` type assignability test |
-| `MethodCallExpression` | `c.Name.StartsWith("A")` | ✅ **YES** | Method invocation via reflection |
+| `MethodCallExpression` | `c.Name.StartsWith("A")` | ✅ **YES** | Method invocation via `SafeAllowedTypes` allowlist |
 | `BlockExpression` | `{ ... }` | ❌ **NO** | Not supported in domain predicates (throws `NotSupportedException`) |
 | `LoopExpression` | `while (...)` | ❌ **NO** | Out of scope for domain specifications |
 | `NewExpression` | `new { c.Id }` | ❌ **NO** | Projections belong in `QuerySpec<T, TResult>`, not filter predicates |
@@ -60,10 +60,10 @@ The table below outlines the exact node type support in `ExpressionInterpreter`:
 | `ISpecification<T>` | `Abstractions` | Pure Interface | 100% AOT safe |
 | `Specification<T>` | `Core` | Abstract Base Class | Uses `ExpressionInterpreter` by default |
 | `ExpressionComposer` | `Core` | Expression Tree Builder | Parameter rebinding via `ExpressionVisitor` |
-| `ParameterReplacer` | `Core` | Expression Tree Rewriter | Pure visitor without dynamic code |
-| `ExpressionSimplifier` | `Core` | Expression Tree Rewriter | Constant folding visitor |
-| `ExpressionHasher` | `Core` | Expression Tree Hasher | Structural hashing with `HashCode.Combine` |
-| `ExpressionEqualityComparer` | `Core` | Structural Comparer | Deep node-by-node AST traversal |
+| `ParameterReplacer` | `Abstractions` | Expression Tree Rewriter | Pure visitor without dynamic code |
+| `ExpressionSimplifier` *(internal)* | `Core` | Internal Tree Rewriter | Constant folding visitor |
+| `ExpressionHasher` *(internal)* | `Core` | Internal Tree Hasher | De Bruijn structural hashing with `HashCode.Combine` |
+| `ExpressionEqualityComparer` *(internal)* | `Core` | Internal Structural Comparer | Deep node-by-node AST traversal |
 | `QuerySpec<T>` | `Abstractions` | Immutable Query Descriptor | Pure immutable record |
 | `QuerySpec<T, TResult>` | `Abstractions` | Projected Query Descriptor | Pure immutable record |
 | `PostgreSqlDialect` | `PostgreSql` | SQL Renderer | Pure string formatting & AST rendering |
@@ -72,6 +72,10 @@ The table below outlines the exact node type support in `ExpressionInterpreter`:
 | `MariaDbDialect` | `MariaDb` | SQL Renderer | Pure string formatting & AST rendering |
 | `SqliteDialect` | `Sqlite` | SQL Renderer | Pure string formatting & AST rendering |
 | `OracleDialect` | `Oracle` | SQL Renderer | Pure string formatting & AST rendering |
+| `SqlConnectionExtensions` | `Sql` | Native AOT ADO.NET Executor | Explicit `Func<DbDataReader, T>` materialization without reflection |
+| `ReadRepositoryResultExtensions` | `Result` | Result Adapter | Pure AOT-safe `Result<T>` extensions |
+
+*(Note: `EricksonLopez.Specification.Dapper`, `EricksonLopez.Specification.DapperExtensions`, and `EricksonLopez.Specification.MongoDB` set `<IsAotCompatible>false</IsAotCompatible>` (`EX-AOT-PARTIAL`) because `Dapper` and `MongoDB.Driver` rely on runtime reflection/IL emit.)*
 
 ### 3.2 AOT Compatible with Linker Annotations
 
@@ -99,23 +103,12 @@ using EricksonLopez.Specification;
 using EricksonLopez.Specification.Sql;
 using EricksonLopez.Specification.PostgreSql;
 
-// 1. Domain Specification (Pure Domain Layer)
-public sealed class HighValueCustomerSpec : Specification<Customer>
-{
-    private readonly decimal _threshold;
-
-    public HighValueCustomerSpec(decimal threshold) => _threshold = threshold;
-
-    protected override Expression<Func<Customer, bool>> BuildExpression()
-        => c => c.IsActive && c.TotalPurchases >= _threshold;
-}
-
 // 2. In-Memory Validation (AOT Safe via ExpressionInterpreter)
 var spec = new HighValueCustomerSpec(1000m);
 var customer = new Customer { IsActive = true, TotalPurchases = 1500m };
 
 // Runs entirely via interpreted AST walk -- ZERO IL emitted at runtime
-bool isEligible = spec.IsSatisfiedBy(customer); 
+bool isEligible = spec.IsSatisfiedBy(customer);
 
 // 3. Application Query Building (AOT Safe)
 var query = QuerySpec<Customer>.Empty
@@ -131,7 +124,18 @@ var plan = translator.Translate(query);
 var sqlResult = dialect.Render(plan);
 
 Console.WriteLine(sqlResult.Sql);
-// Output: SELECT * FROM customers WHERE (is_active = $1 AND total_purchases >= $2) ORDER BY total_purchases DESC LIMIT 25 OFFSET 0
+// Output: SELECT * FROM "customers" WHERE "is_active" = @p1 AND "total_purchases" >= @p2 ORDER BY "total_purchases" DESC LIMIT @_take OFFSET @_skip
+
+// 1. Domain Specification (Pure Domain Layer)
+public sealed class HighValueCustomerSpec : Specification<Customer>
+{
+    private readonly decimal _threshold;
+
+    public HighValueCustomerSpec(decimal threshold) => _threshold = threshold;
+
+    protected override Expression<Func<Customer, bool>> BuildExpression()
+        => c => c.IsActive && c.TotalPurchases >= _threshold;
+}
 ```
 
 ---

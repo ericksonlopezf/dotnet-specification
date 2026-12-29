@@ -13,9 +13,7 @@ namespace EricksonLopez.Specification.Tests;
 /// </summary>
 public sealed class ExpressionSimplifierTests
 {
-    // ──────────────────────────────────────────────────────────────────────────
     // AND simplification
-    // ──────────────────────────────────────────────────────────────────────────
 
     [Fact]
     public void Simplify_TrueAndA_ReturnsA()
@@ -56,9 +54,7 @@ public sealed class ExpressionSimplifierTests
         simplified.Compile()(5).Should().BeFalse();
     }
 
-    // ──────────────────────────────────────────────────────────────────────────
     // OR simplification
-    // ──────────────────────────────────────────────────────────────────────────
 
     [Fact]
     public void Simplify_TrueOrA_ReturnsTrue()
@@ -119,9 +115,7 @@ public sealed class ExpressionSimplifierTests
         simplified.Compile()(new Customer { CreditLimit = 50m, IsActive = false }).Should().BeFalse();
     }
 
-    // ──────────────────────────────────────────────────────────────────────────
     // NOT simplification
-    // ──────────────────────────────────────────────────────────────────────────
 
     [Fact]
     public void Simplify_NotTrue_ReturnsFalse()
@@ -191,9 +185,7 @@ public sealed class ExpressionSimplifierTests
         ((UnaryExpression)simplified.Body).Operand.Should().BeSameAs(x);
     }
 
-    // ──────────────────────────────────────────────────────────────────────────
     // Rebuilding AST nodes
-    // ──────────────────────────────────────────────────────────────────────────
 
     [Fact]
     public void Simplify_NoConstants_ReturnsSameStructure()
@@ -309,9 +301,7 @@ public sealed class ExpressionSimplifierTests
         ((ConstantExpression)ExpressionSimplifier.Simplify(xAndFalse).Body).Value.Should().Be(false);
     }
 
-    // ──────────────────────────────────────────────────────────────────────────
     // Null guards and Reflection testing
-    // ──────────────────────────────────────────────────────────────────────────
 
     [Fact]
     public void Simplify_WithNull_ThrowsArgumentNullException()

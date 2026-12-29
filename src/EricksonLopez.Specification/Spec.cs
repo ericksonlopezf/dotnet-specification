@@ -4,31 +4,31 @@ using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.Linq;
 using System.Linq.Expressions;
+using System.Reflection;
 
 namespace EricksonLopez.Specification;
 
 /// <summary>
 /// Provides factory methods for creating specifications from lambda expressions without subclassing.
 /// </summary>
-/// <remarks>
-/// Use this factory for simple, one-off specifications. For reusable domain rules,
-/// prefer subclassing <see cref="Specification{T}"/> for better discoverability and naming.
-/// </remarks>
 public static class Spec
 {
+    private static readonly MethodInfo MatchesFullTextMethod =
+        ((MethodCallExpression)((Expression<Func<string, bool>>)(s => FullTextExtensions.MatchesFullText(s, string.Empty))).Body).Method;
+
+    private static readonly MethodInfo StringContainsMethod =
+        ((MethodCallExpression)((Expression<Func<string, bool>>)(s => s.Contains(string.Empty))).Body).Method;
+
+    private static readonly ConstantExpression NullStringConstant =
+        Expression.Constant(null, typeof(string));
+
     /// <summary>
     /// Creates a specification from the specified predicate expression.
     /// </summary>
-    /// <typeparam name="T">The entity type.</typeparam>
-    /// <param name="predicate">The predicate expression defining the rule.</param>
-    /// <returns>A specification backed by the given predicate.</returns>
-    /// <exception cref="ArgumentNullException"><paramref name="predicate"/> is <see langword="null"/></exception>
-    /// <example>
-    /// <code>
-    /// var activeSpec = Spec.For&lt;Customer&gt;(c =&gt; c.IsActive);
-    /// var result = activeSpec.IsSatisfiedBy(customer);
-    /// </code>
-    /// </example>
+    /// <typeparam name="T">The entity type evaluated by the specification.</typeparam>
+    /// <param name="predicate">The predicate expression defining the specification criteria.</param>
+    /// <returns>A <see cref="Specification{T}"/> backed by <paramref name="predicate"/>.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="predicate"/> is <see langword="null"/>.</exception>
     public static Specification<T> For<
         [DynamicallyAccessedMembers(
             DynamicallyAccessedMemberTypes.PublicProperties |
@@ -41,8 +41,8 @@ public static class Spec
     /// <summary>
     /// Creates a specification that is always satisfied (tautology).
     /// </summary>
-    /// <typeparam name="T">The entity type.</typeparam>
-    /// <returns>A specification that always returns <see langword="true"/>.</returns>
+    /// <typeparam name="T">The entity type evaluated by the specification.</typeparam>
+    /// <returns>A <see cref="Specification{T}"/> whose predicate always evaluates to <see langword="true"/>.</returns>
     public static Specification<T> True<
         [DynamicallyAccessedMembers(
             DynamicallyAccessedMemberTypes.PublicProperties |
@@ -54,8 +54,8 @@ public static class Spec
     /// <summary>
     /// Creates a specification that is never satisfied (contradiction).
     /// </summary>
-    /// <typeparam name="T">The entity type.</typeparam>
-    /// <returns>A specification that always returns <see langword="false"/>.</returns>
+    /// <typeparam name="T">The entity type evaluated by the specification.</typeparam>
+    /// <returns>A <see cref="Specification{T}"/> whose predicate always evaluates to <see langword="false"/>.</returns>
     public static Specification<T> False<
         [DynamicallyAccessedMembers(
             DynamicallyAccessedMemberTypes.PublicProperties |
@@ -67,16 +67,11 @@ public static class Spec
     /// <summary>
     /// Composes all specifications using logical AND.
     /// </summary>
-    /// <typeparam name="T">The entity type.</typeparam>
-    /// <param name="specifications">The specifications to compose with AND.</param>
-    /// <returns>A specification that is satisfied only when all of <paramref name="specifications"/> are satisfied.</returns>
-    /// <exception cref="ArgumentNullException"><paramref name="specifications"/> is <see langword="null"/></exception>
-    /// <example>
-    /// <code>
-    /// var spec = Spec.All(new ActiveSpec(), new PremiumSpec(), new HasCreditSpec());
-    /// // Equivalent to: new ActiveSpec().And(new PremiumSpec()).And(new HasCreditSpec())
-    /// </code>
-    /// </example>
+    /// <typeparam name="T">The entity type evaluated by the specifications.</typeparam>
+    /// <param name="specifications">The specifications to combine; returns <see cref="True{T}"/> when empty.</param>
+    /// <returns>A <see cref="Specification{T}"/> satisfied only when all provided specifications are satisfied.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="specifications"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentException"><paramref name="specifications"/> contains a <see langword="null"/> element.</exception>
     public static Specification<T> All<
         [DynamicallyAccessedMembers(
             DynamicallyAccessedMemberTypes.PublicProperties |
@@ -84,26 +79,41 @@ public static class Spec
     {
         ArgumentNullException.ThrowIfNull(specifications);
 
-        if (specifications.Length == 0) return True<T>();
-        if (specifications.Length == 1) return specifications[0];
+        if (specifications.Length == 0)
+        {
+            return True<T>();
+        }
 
-        var expressions = System.Array.ConvertAll(specifications, s => s.ToExpression());
+        for (int i = 0; i < specifications.Length; i++)
+        {
+            if (specifications[i] is null)
+            {
+                throw new ArgumentException("Specifications collection cannot contain null elements.", nameof(specifications));
+            }
+        }
+
+        if (specifications.Length == 1)
+        {
+            return specifications[0];
+        }
+
+        var expressions = new Expression<Func<T, bool>>[specifications.Length];
+        for (int i = 0; i < specifications.Length; i++)
+        {
+            expressions[i] = specifications[i].ToExpression();
+        }
+
         return new LambdaSpecification<T>(ExpressionComposer.AndAll<T>(expressions.AsSpan()));
     }
 
     /// <summary>
     /// Composes a sequence of specifications using logical AND.
     /// </summary>
-    /// <typeparam name="T">The entity type.</typeparam>
-    /// <param name="specifications">The specifications sequence to compose with AND.</param>
-    /// <returns>A specification that is satisfied only when all of <paramref name="specifications"/> are satisfied.</returns>
-    /// <exception cref="ArgumentNullException"><paramref name="specifications"/> is <see langword="null"/></exception>
-    /// <example>
-    /// <code>
-    /// var specs = new List&lt;Specification&lt;Product&gt;&gt; { new ActiveSpec(), new InStockSpec() };
-    /// var composite = Spec.All(specs);
-    /// </code>
-    /// </example>
+    /// <typeparam name="T">The entity type evaluated by the specifications.</typeparam>
+    /// <param name="specifications">The sequence of specifications to combine; returns <see cref="True{T}"/> when empty.</param>
+    /// <returns>A <see cref="Specification{T}"/> satisfied only when all specifications in <paramref name="specifications"/> are satisfied.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="specifications"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentException"><paramref name="specifications"/> contains a <see langword="null"/> element.</exception>
     public static Specification<T> All<
         [DynamicallyAccessedMembers(
             DynamicallyAccessedMemberTypes.PublicProperties |
@@ -111,22 +121,32 @@ public static class Spec
     {
         ArgumentNullException.ThrowIfNull(specifications);
 
-        // Stryker disable once Block: Fast-path for array delegation is behaviorally identical to IReadOnlyList branch
-        if (specifications is Specification<T>[] array)
-        {
-            return All(array);
-        }
-
         if (specifications is IReadOnlyList<Specification<T>> list)
         {
-            if (list.Count == 0) return True<T>();
-            if (list.Count == 1) return list[0];
+            if (list.Count == 0)
+            {
+                return True<T>();
+            }
+
+            for (int i = 0; i < list.Count; i++)
+            {
+                if (list[i] is null)
+                {
+                    throw new ArgumentException("Specifications collection cannot contain null elements.", nameof(specifications));
+                }
+            }
+
+            if (list.Count == 1)
+            {
+                return list[0];
+            }
 
             var expressions = new Expression<Func<T, bool>>[list.Count];
             for (var i = 0; i < list.Count; i++)
             {
                 expressions[i] = list[i].ToExpression();
             }
+
             return new LambdaSpecification<T>(ExpressionComposer.AndAll<T>(expressions.AsSpan()));
         }
 
@@ -136,16 +156,11 @@ public static class Spec
     /// <summary>
     /// Composes all specifications using logical OR.
     /// </summary>
-    /// <typeparam name="T">The entity type.</typeparam>
-    /// <param name="specifications">The specifications to compose with OR.</param>
-    /// <returns>A specification that is satisfied when any of <paramref name="specifications"/> is satisfied.</returns>
-    /// <exception cref="ArgumentNullException"><paramref name="specifications"/> is <see langword="null"/></exception>
-    /// <example>
-    /// <code>
-    /// var spec = Spec.Any(new PremiumSpec(), new VipSpec(), new StaffSpec());
-    /// // Equivalent to: new PremiumSpec().Or(new VipSpec()).Or(new StaffSpec())
-    /// </code>
-    /// </example>
+    /// <typeparam name="T">The entity type evaluated by the specifications.</typeparam>
+    /// <param name="specifications">The specifications to combine; returns <see cref="False{T}"/> when empty.</param>
+    /// <returns>A <see cref="Specification{T}"/> satisfied when at least one provided specification is satisfied.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="specifications"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentException"><paramref name="specifications"/> contains a <see langword="null"/> element.</exception>
     public static Specification<T> Any<
         [DynamicallyAccessedMembers(
             DynamicallyAccessedMemberTypes.PublicProperties |
@@ -153,26 +168,41 @@ public static class Spec
     {
         ArgumentNullException.ThrowIfNull(specifications);
 
-        if (specifications.Length == 0) return False<T>();
-        if (specifications.Length == 1) return specifications[0];
+        if (specifications.Length == 0)
+        {
+            return False<T>();
+        }
 
-        var expressions = System.Array.ConvertAll(specifications, s => s.ToExpression());
+        for (int i = 0; i < specifications.Length; i++)
+        {
+            if (specifications[i] is null)
+            {
+                throw new ArgumentException("Specifications collection cannot contain null elements.", nameof(specifications));
+            }
+        }
+
+        if (specifications.Length == 1)
+        {
+            return specifications[0];
+        }
+
+        var expressions = new Expression<Func<T, bool>>[specifications.Length];
+        for (int i = 0; i < specifications.Length; i++)
+        {
+            expressions[i] = specifications[i].ToExpression();
+        }
+
         return new LambdaSpecification<T>(ExpressionComposer.OrAny<T>(expressions.AsSpan()));
     }
 
     /// <summary>
     /// Composes a sequence of specifications using logical OR.
     /// </summary>
-    /// <typeparam name="T">The entity type.</typeparam>
-    /// <param name="specifications">The specifications sequence to compose with OR.</param>
-    /// <returns>A specification that is satisfied when any of <paramref name="specifications"/> is satisfied.</returns>
-    /// <exception cref="ArgumentNullException"><paramref name="specifications"/> is <see langword="null"/></exception>
-    /// <example>
-    /// <code>
-    /// var specs = new List&lt;Specification&lt;Product&gt;&gt; { new PremiumSpec(), new VipSpec() };
-    /// var composite = Spec.Any(specs);
-    /// </code>
-    /// </example>
+    /// <typeparam name="T">The entity type evaluated by the specifications.</typeparam>
+    /// <param name="specifications">The sequence of specifications to combine; returns <see cref="False{T}"/> when empty.</param>
+    /// <returns>A <see cref="Specification{T}"/> satisfied when at least one specification in <paramref name="specifications"/> is satisfied.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="specifications"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentException"><paramref name="specifications"/> contains a <see langword="null"/> element.</exception>
     public static Specification<T> Any<
         [DynamicallyAccessedMembers(
             DynamicallyAccessedMemberTypes.PublicProperties |
@@ -180,22 +210,32 @@ public static class Spec
     {
         ArgumentNullException.ThrowIfNull(specifications);
 
-        // Stryker disable once Block: Fast-path for array delegation is behaviorally identical to IReadOnlyList branch
-        if (specifications is Specification<T>[] array)
-        {
-            return Any(array);
-        }
-
         if (specifications is IReadOnlyList<Specification<T>> list)
         {
-            if (list.Count == 0) return False<T>();
-            if (list.Count == 1) return list[0];
+            if (list.Count == 0)
+            {
+                return False<T>();
+            }
+
+            for (int i = 0; i < list.Count; i++)
+            {
+                if (list[i] is null)
+                {
+                    throw new ArgumentException("Specifications collection cannot contain null elements.", nameof(specifications));
+                }
+            }
+
+            if (list.Count == 1)
+            {
+                return list[0];
+            }
 
             var expressions = new Expression<Func<T, bool>>[list.Count];
             for (var i = 0; i < list.Count; i++)
             {
                 expressions[i] = list[i].ToExpression();
             }
+
             return new LambdaSpecification<T>(ExpressionComposer.OrAny<T>(expressions.AsSpan()));
         }
 
@@ -205,14 +245,14 @@ public static class Spec
     /// <summary>
     /// Creates a specification that determines whether a property value is inclusively between the lower and upper bounds.
     /// </summary>
-    /// <typeparam name="T">The entity type.</typeparam>
-    /// <typeparam name="TProperty">The property type.</typeparam>
-    /// <param name="propertySelector">The property selector expression.</param>
+    /// <typeparam name="T">The entity type evaluated by the specification.</typeparam>
+    /// <typeparam name="TProperty">The comparable property type.</typeparam>
+    /// <param name="propertySelector">The expression selecting the property to test.</param>
     /// <param name="lower">The inclusive lower bound.</param>
     /// <param name="upper">The inclusive upper bound.</param>
-    /// <returns>A specification checking the range.</returns>
-    /// <exception cref="ArgumentNullException"><paramref name="propertySelector"/> is <see langword="null"/></exception>
-    /// <exception cref="ArgumentException"><paramref name="lower"/> is greater than <paramref name="upper"/></exception>
+    /// <returns>A <see cref="Specification{T}"/> checking <c>property &gt;= lower &amp;&amp; property &lt;= upper</c> (with null-guard for reference types).</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="propertySelector"/> is <see langword="null"/>, or <paramref name="lower"/> or <paramref name="upper"/> is <see langword="null"/> when <typeparamref name="TProperty"/> is a reference type.</exception>
+    /// <exception cref="ArgumentException"><paramref name="lower"/> is greater than <paramref name="upper"/>.</exception>
     public static Specification<T> Between<
         [DynamicallyAccessedMembers(
             DynamicallyAccessedMemberTypes.PublicProperties |
@@ -223,8 +263,16 @@ public static class Spec
         where TProperty : IComparable<TProperty>
     {
         ArgumentNullException.ThrowIfNull(propertySelector);
+        if (!typeof(TProperty).IsValueType)
+        {
+            ArgumentNullException.ThrowIfNull(lower);
+            ArgumentNullException.ThrowIfNull(upper);
+        }
+
         if (lower.CompareTo(upper) > 0)
+        {
             throw new ArgumentException($"Lower bound '{lower}' cannot be greater than upper bound '{upper}'.", nameof(lower));
+        }
 
         var param = propertySelector.Parameters[0];
         var propExpr = propertySelector.Body;
@@ -236,6 +284,12 @@ public static class Spec
         var lte = Expression.LessThanOrEqual(propExpr, upperConstant);
         var and = Expression.AndAlso(gte, lte);
 
+        if (!typeof(TProperty).IsValueType)
+        {
+            var notNull = Expression.NotEqual(propExpr, Expression.Constant(null, typeof(TProperty)));
+            and = Expression.AndAlso(notNull, and);
+        }
+
         var lambda = Expression.Lambda<Func<T, bool>>(and, param);
         return new LambdaSpecification<T>(lambda);
     }
@@ -243,14 +297,14 @@ public static class Spec
     /// <summary>
     /// Creates a specification that determines whether a nullable property value is inclusively between the lower and upper bounds.
     /// </summary>
-    /// <typeparam name="T">The entity type.</typeparam>
-    /// <typeparam name="TProperty">The underlying property type.</typeparam>
-    /// <param name="propertySelector">The property selector expression returning a nullable value.</param>
+    /// <typeparam name="T">The entity type evaluated by the specification.</typeparam>
+    /// <typeparam name="TProperty">The comparable underlying value type of the nullable property.</typeparam>
+    /// <param name="propertySelector">The expression selecting the nullable property to test.</param>
     /// <param name="lower">The inclusive lower bound.</param>
     /// <param name="upper">The inclusive upper bound.</param>
-    /// <returns>A specification checking the range.</returns>
-    /// <exception cref="ArgumentNullException"><paramref name="propertySelector"/> is <see langword="null"/></exception>
-    /// <exception cref="ArgumentException"><paramref name="lower"/> is greater than <paramref name="upper"/></exception>
+    /// <returns>A <see cref="Specification{T}"/> satisfied when the property is non-null and within [<paramref name="lower"/>, <paramref name="upper"/>].</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="propertySelector"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentException"><paramref name="lower"/> is greater than <paramref name="upper"/>.</exception>
     public static Specification<T> Between<
         [DynamicallyAccessedMembers(
             DynamicallyAccessedMemberTypes.PublicProperties |
@@ -262,7 +316,9 @@ public static class Spec
     {
         ArgumentNullException.ThrowIfNull(propertySelector);
         if (lower.CompareTo(upper) > 0)
+        {
             throw new ArgumentException($"Lower bound '{lower}' cannot be greater than upper bound '{upper}'.", nameof(lower));
+        }
 
         var param = propertySelector.Parameters[0];
         var propExpr = propertySelector.Body;
@@ -285,13 +341,14 @@ public static class Spec
     /// <summary>
     /// Creates a specification that determines whether a property value is inclusively between the lower and upper bounds.
     /// </summary>
-    /// <typeparam name="T">The entity type.</typeparam>
-    /// <typeparam name="TProperty">The property type.</typeparam>
-    /// <param name="propertySelector">The property selector expression.</param>
+    /// <typeparam name="T">The entity type evaluated by the specification.</typeparam>
+    /// <typeparam name="TProperty">The comparable property type.</typeparam>
+    /// <param name="propertySelector">The expression selecting the property to test.</param>
     /// <param name="lower">The inclusive lower bound.</param>
     /// <param name="upper">The inclusive upper bound.</param>
-    /// <returns>A specification checking the range.</returns>
-    /// <exception cref="ArgumentNullException"><paramref name="propertySelector"/> is <see langword="null"/></exception>
+    /// <returns>A <see cref="Specification{T}"/> checking inclusive range membership.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="propertySelector"/> is <see langword="null"/>, or <paramref name="lower"/> or <paramref name="upper"/> is <see langword="null"/> when <typeparamref name="TProperty"/> is a reference type.</exception>
+    /// <exception cref="ArgumentException"><paramref name="lower"/> is greater than <paramref name="upper"/>.</exception>
     public static Specification<T> InRange<
         [DynamicallyAccessedMembers(
             DynamicallyAccessedMemberTypes.PublicProperties |
@@ -304,26 +361,14 @@ public static class Spec
         return Between(propertySelector, lower, upper);
     }
 
-    private static readonly System.Reflection.MethodInfo MatchesFullTextMethod =
-        ((MethodCallExpression)((Expression<Func<string, bool>>)(s => FullTextExtensions.MatchesFullText(s, string.Empty))).Body).Method;
-
-    private static readonly System.Reflection.MethodInfo StringContainsMethod =
-        ((MethodCallExpression)((Expression<Func<string, bool>>)(s => s.Contains(string.Empty))).Body).Method;
-
     /// <summary>
-    /// Creates a specification that performs a case-sensitive full-text search match against a string property.
+    /// Creates a specification that performs a case-insensitive full-text search match against a string property.
     /// </summary>
-    /// <typeparam name="T">The entity type.</typeparam>
-    /// <param name="propertySelector">The property selector expression.</param>
-    /// <param name="searchPhrase">The search phrase or keywords. The comparison is <b>case-sensitive</b>.</param>
-    /// <returns>A specification checking the full-text search match.</returns>
-    /// <exception cref="ArgumentNullException"><paramref name="propertySelector"/> or <paramref name="searchPhrase"/> is <see langword="null"/></exception>
-    /// <remarks>
-    /// This is the preferred entry point and delegates to <see cref="MatchesFullText{T}(Expression{Func{T, string?}}, string)"/>.
-    /// Both methods are semantically identical; prefer <c>FullText</c> in new code for consistency with the cookbook.
-    /// The comparison is <b>case-sensitive</b> (uses <see cref="string.Contains(string)"/> internally).
-    /// </remarks>
-    /// <seealso cref="MatchesFullText{T}(Expression{Func{T, string?}}, string)"/>
+    /// <typeparam name="T">The entity type evaluated by the specification.</typeparam>
+    /// <param name="propertySelector">The expression selecting the string property to search.</param>
+    /// <param name="searchPhrase">The search phrase to match via <see cref="FullTextExtensions.MatchesFullText"/>.</param>
+    /// <returns>A <see cref="Specification{T}"/> evaluating full-text matching on the selected property.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="propertySelector"/> or <paramref name="searchPhrase"/> is <see langword="null"/>.</exception>
     public static Specification<T> FullText<
         [DynamicallyAccessedMembers(
             DynamicallyAccessedMemberTypes.PublicProperties |
@@ -335,18 +380,13 @@ public static class Spec
     }
 
     /// <summary>
-    /// Creates a specification that performs a case-sensitive full-text search match against a string property.
+    /// Creates a specification that performs a case-insensitive full-text search match against a string property.
     /// </summary>
-    /// <typeparam name="T">The entity type.</typeparam>
-    /// <param name="propertySelector">The property selector expression.</param>
-    /// <param name="searchPhrase">The search phrase. The comparison is <b>case-sensitive</b>.</param>
-    /// <returns>A specification matching full text.</returns>
-    /// <exception cref="ArgumentNullException"><paramref name="propertySelector"/> or <paramref name="searchPhrase"/> is <see langword="null"/></exception>
-    /// <remarks>
-    /// This is the underlying implementation; prefer <see cref="FullText{T}(Expression{Func{T, string?}}, string)"/>
-    /// in new code for API consistency. Both are functionally identical.
-    /// </remarks>
-    /// <seealso cref="FullText{T}(Expression{Func{T, string?}}, string)"/>
+    /// <typeparam name="T">The entity type evaluated by the specification.</typeparam>
+    /// <param name="propertySelector">The expression selecting the string property to search.</param>
+    /// <param name="searchPhrase">The search phrase to match via <see cref="FullTextExtensions.MatchesFullText"/>.</param>
+    /// <returns>A <see cref="Specification{T}"/> evaluating full-text matching on the selected property.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="propertySelector"/> or <paramref name="searchPhrase"/> is <see langword="null"/>.</exception>
     public static Specification<T> MatchesFullText<
         [DynamicallyAccessedMembers(
             DynamicallyAccessedMemberTypes.PublicProperties |
@@ -367,19 +407,14 @@ public static class Spec
     }
 
     /// <summary>
-    /// Creates a specification that searches for a phrase across one or more string properties using logical OR.
+    /// Creates a specification that performs a null-safe search for a phrase across one or more string properties using logical OR.
     /// </summary>
-    /// <typeparam name="T">The entity type.</typeparam>
-    /// <param name="searchPhrase">The text to search for.</param>
+    /// <typeparam name="T">The entity type evaluated by the specification.</typeparam>
+    /// <param name="searchPhrase">The search term to look for. The comparison is case-sensitive (uses <see cref="string.Contains(string)"/>).</param>
     /// <param name="propertySelectors">The string property selectors to search within.</param>
-    /// <returns>A specification checking if any of the specified properties contain <paramref name="searchPhrase"/>.</returns>
-    /// <exception cref="ArgumentNullException"><paramref name="searchPhrase"/>, <paramref name="propertySelectors"/>, or any element of <paramref name="propertySelectors"/> is <see langword="null"/></exception>
-    /// <exception cref="ArgumentException"><paramref name="propertySelectors"/> is empty</exception>
-    /// <example>
-    /// <code>
-    /// var searchSpec = Spec.Search&lt;Customer&gt;("Acme", c =&gt; c.Name, c =&gt; c.Description);
-    /// </code>
-    /// </example>
+    /// <returns>A <see cref="Specification{T}"/> satisfied when any selected property is non-null and contains <paramref name="searchPhrase"/>.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="searchPhrase"/>, <paramref name="propertySelectors"/>, or any element of <paramref name="propertySelectors"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentException"><paramref name="propertySelectors"/> is empty.</exception>
     public static Specification<T> Search<
         [DynamicallyAccessedMembers(
             DynamicallyAccessedMemberTypes.PublicProperties |
@@ -402,18 +437,16 @@ public static class Spec
         {
             ArgumentNullException.ThrowIfNull(selector);
             var replacedBody = ParameterReplacer.Replace(selector.Body, selector.Parameters[0], param);
+            var notNull = Expression.NotEqual(replacedBody, NullStringConstant);
             var call = Expression.Call(replacedBody, StringContainsMethod, phraseExpr);
+            var guarded = Expression.AndAlso(notNull, call);
 
             combined = combined is null
-                ? call
-                : Expression.OrElse(combined, call);
+                ? guarded
+                : Expression.OrElse(combined, guarded);
         }
 
         var lambda = Expression.Lambda<Func<T, bool>>(combined!, param);
         return new LambdaSpecification<T>(lambda);
     }
-
 }
-
-
-

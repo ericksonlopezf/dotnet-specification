@@ -26,7 +26,7 @@ public sealed class ContainsTranslationTests : IDisposable
     public void Dispose() => QueryPlanCache.Clear();
 
     [Fact]
-    public void ListContains_TranslatesToInPredicateNode()
+    public void ListContains_ParameterizedCollection_TranslatesToInPredicateNode()
     {
         var ids = new List<int> { 1, 2, 3 };
         var spec = QuerySpec<Customer>.Empty.Where(c => ids.Contains(c.Id));
@@ -39,7 +39,7 @@ public sealed class ContainsTranslationTests : IDisposable
     }
 
     [Fact]
-    public void ArrayContains_TranslatesToInPredicateNode()
+    public void ArrayContains_ParameterizedCollection_TranslatesToInPredicateNode()
     {
         var ids = new[] { 10, 20, 30 };
         var spec = QuerySpec<Customer>.Empty.Where(c => ids.Contains(c.Id));
@@ -49,7 +49,7 @@ public sealed class ContainsTranslationTests : IDisposable
     }
 
     [Fact]
-    public void HashSetContains_TranslatesToInPredicateNode()
+    public void HashSetContains_ParameterizedCollection_TranslatesToInPredicateNode()
     {
         var codes = new HashSet<string> { "US", "CA", "MX" };
         var spec = QuerySpec<Customer>.Empty.Where(c => codes.Contains(c.CountryCode));

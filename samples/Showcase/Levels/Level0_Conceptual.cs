@@ -17,7 +17,10 @@ public sealed class Level0_Conceptual : ILevel
     private readonly ILogger<Level0_Conceptual> _logger;
 
     /// <inheritdoc/>
-    public string Name => "Level 0 — Conceptual Overview";
+    public int LevelNumber => 0;
+
+    /// <inheritdoc/>
+    public string Title => "Level 00 — Conceptual & Invariant Foundation";
 
     /// <inheritdoc/>
     public string Description => "Theoretical foundations and architectural overview of EricksonLopez.Specification.";
@@ -25,16 +28,16 @@ public sealed class Level0_Conceptual : ILevel
     /// <summary>
     /// Initializes a new instance of the level.
     /// </summary>
-    /// <param name="logger">The logger used for output.</param>
+    /// <param name="logger">The logger for diagnostic output.</param>
     public Level0_Conceptual(ILogger<Level0_Conceptual> logger)
     {
         _logger = logger;
     }
 
     /// <inheritdoc/>
-    public Task ExecuteAsync()
+    public Task RunAsync()
     {
-        _logger.LogInformation("--- {Name} ---", Name);
+        _logger.LogInformation("--- {Title} ---", Title);
 
         Console.WriteLine("""
 

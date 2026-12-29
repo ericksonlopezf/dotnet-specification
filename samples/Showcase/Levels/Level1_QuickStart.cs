@@ -21,7 +21,10 @@ public sealed class Level1_QuickStart : ILevel
     private readonly ILogger<Level1_QuickStart> _logger;
 
     /// <inheritdoc/>
-    public string Name => "Level 1 — Quick Start";
+    public int LevelNumber => 1;
+
+    /// <inheritdoc/>
+    public string Title => "Level 01 — Quick Start & Domain Primitives";
 
     /// <inheritdoc/>
     public string Description => "Creation, evaluation, and basic in-memory composition of specifications.";
@@ -29,22 +32,20 @@ public sealed class Level1_QuickStart : ILevel
     /// <summary>
     /// Initializes a new instance of the level.
     /// </summary>
-    /// <param name="logger">The logger used for output.</param>
+    /// <param name="logger">The logger for diagnostic output.</param>
     public Level1_QuickStart(ILogger<Level1_QuickStart> logger)
     {
         _logger = logger;
     }
 
     /// <inheritdoc/>
-    public Task ExecuteAsync()
+    public Task RunAsync()
     {
-        _logger.LogInformation("--- {Name} ---", Name);
+        _logger.LogInformation("--- {Title} ---", Title);
 
-        // ─────────────────────────────────────────────────────────────────
         // 1. Subclassing Specification<T>
         //    Canonical DDD approach: one class per business rule.
         //    ActiveCustomerSpecification is defined in Domain/Specifications.cs
-        // ─────────────────────────────────────────────────────────────────
         var activeSpec = new ActiveCustomerSpecification();
 
         var alice = new Customer { Name = "Alice", IsActive = true, TotalPurchases = 15 };
@@ -56,32 +57,26 @@ public sealed class Level1_QuickStart : ILevel
 
         _logger.LogInformation("[IsSatisfiedBy] Alice active: {A}  |  Bob active: {B}", aliceIsActive, bobIsActive);
 
-        // ─────────────────────────────────────────────────────────────────
         // 2. Spec.For<T> — inline specification created from a lambda.
         //    Useful for one-off rules; prefer subclassing for reusable rules.
-        // ─────────────────────────────────────────────────────────────────
         var vipSpec = Spec.For<Customer>(c => c.TotalPurchases > 10);
 
         _logger.LogInformation("[Spec.For] Alice is VIP: {A}  |  Bob is VIP: {B}",
             vipSpec.IsSatisfiedBy(alice),
             vipSpec.IsSatisfiedBy(bob));
 
-        // ─────────────────────────────────────────────────────────────────
         // 3. Spec.True<T>() / Spec.False<T>()
         //    Neutral identity elements for conditional composition.
         //    • True is the identity for And: spec.And(Spec.True<T>()) == spec
         //    • False is the identity for Or: spec.Or(Spec.False<T>()) == spec
-        // ─────────────────────────────────────────────────────────────────
         var alwaysTrue = Spec.True<Customer>();
         var alwaysFalse = Spec.False<Customer>();
 
         _logger.LogInformation("[Spec.True ] Alice satisfies True : {R}", alwaysTrue.IsSatisfiedBy(alice));
         _logger.LogInformation("[Spec.False] Alice satisfies False: {R}", alwaysFalse.IsSatisfiedBy(alice));
 
-        // ─────────────────────────────────────────────────────────────────
         // 4. IExpressionSpecification<T>.ToExpression() and ToDebugString()
         //    Retrieves the underlying LINQ expression tree and readable string format.
-        // ─────────────────────────────────────────────────────────────────
         Expression<Func<Customer, bool>> expr = activeSpec.ToExpression();
         string debugStr = activeSpec.ToDebugString();
         string formattedViaRegistry = ExpressionDebugFormatterRegistry.Format(expr);
@@ -89,11 +84,9 @@ public sealed class Level1_QuickStart : ILevel
         _logger.LogInformation("[ToDebugString] Readable format: {Debug}", debugStr);
         _logger.LogInformation("[RegistryFormat] Formatted via registry: {Formatted}", formattedViaRegistry);
 
-        // ─────────────────────────────────────────────────────────────────
         // 5. Boolean composition: And / Or / Not & C# Language Operators
         //    Specification<T> provides combinator methods and operator overloads:
         //    &, |, !, and short-circuiting && and || via operator true/false.
-        // ─────────────────────────────────────────────────────────────────
         var activeAndVip = activeSpec.And(vipSpec);         // AND method
         var activeOrVip = activeSpec.Or(vipSpec);          // OR method
         var notActive = activeSpec.Not();                // NOT (NegatedSpecification)
@@ -116,10 +109,8 @@ public sealed class Level1_QuickStart : ILevel
         _logger.LogInformation("[Or ] Bob  (active || vip) : {R} | BitwiseOr: {B}", activeOrVip.IsSatisfiedBy(bob), bitwiseOrSpec.IsSatisfiedBy(bob));
         _logger.LogInformation("[Not] Alice NOT active     : {R} | LogicalNot: {B}", notActive.IsSatisfiedBy(alice), logicalNotSpec.IsSatisfiedBy(alice));
 
-        // ─────────────────────────────────────────────────────────────────
         // 6. Spec.All<T> and Spec.Any<T> — Multi-specification composition
         //    Supports both params arrays and IEnumerable<Specification<T>> collections.
-        // ─────────────────────────────────────────────────────────────────
         var highCreditSpec = new HighCreditCustomerSpecification(5_000m);
         var allSpec = Spec.All(activeSpec, vipSpec, highCreditSpec);
         var anySpec = Spec.Any(vipSpec, highCreditSpec);
@@ -132,12 +123,10 @@ public sealed class Level1_QuickStart : ILevel
         _logger.LogInformation("[Spec.All] Satisfies all (params): {R} | (IEnumerable): {E}", allSpec.IsSatisfiedBy(alice), allFromEnumerable.IsSatisfiedBy(alice));
         _logger.LogInformation("[Spec.Any] Satisfies any (params): {R} | (IEnumerable): {E}", anySpec.IsSatisfiedBy(alice), anyFromEnumerable.IsSatisfiedBy(alice));
 
-        // ─────────────────────────────────────────────────────────────────
         // 7. Spec.Between, Spec.InRange, Spec.Search, Spec.FullText, Spec.MatchesFullText
         //    Between supports both non-nullable and nullable struct properties.
         //    Spec.InRange<T,TProperty> is a direct alias for Spec.Between — same semantics.
         //    Spec.MatchesFullText<T> is a direct alias for Spec.FullText — same semantics.
-        // ─────────────────────────────────────────────────────────────────
         var betweenSpec = Spec.Between<Customer, int>(c => c.TotalPurchases, 10, 50);
         alice.DiscountRate = 0.15m;
         var nullableBetweenSpec = Spec.Between<Customer, decimal>(c => c.DiscountRate, 0.05m, 0.20m);
@@ -158,23 +147,17 @@ public sealed class Level1_QuickStart : ILevel
         _logger.LogInformation("[Spec.Search]  Alice matches 'Ali': {R}", searchSpec.IsSatisfiedBy(alice));
         _logger.LogInformation("[Spec.FullText] Alice matches 'Alice': {R}", fullTextSpec.IsSatisfiedBy(alice));
 
-        // ─────────────────────────────────────────────────────────────────
-        // 8. Extension Methods: Between, InRange, ContainedByRange, MatchesFullText
-        // ─────────────────────────────────────────────────────────────────
-        bool isBetween = alice.TotalPurchases.Between(10, 20);         // BetweenExtensions
-        bool isInRange = alice.TotalPurchases.InRange(10, 20);         // RangeExtensions
-        bool isContained = alice.TotalPurchases.ContainedByRange(10, 20); // RangeExtensions
+        // 8. Extension Methods: MatchesFullText and Spec.Between
+        bool isBetween = betweenSpec.IsSatisfiedBy(alice);
         bool matchesFt = alice.Name.MatchesFullText("Ali");            // FullTextExtensions
 
-        _logger.LogInformation("[Extensions] Between: {B}, InRange: {IR}, Contained: {C}, FullText: {FT}",
-            isBetween, isInRange, isContained, matchesFt);
+        _logger.LogInformation("[Extensions] Between: {B}, FullText: {FT}",
+            isBetween, matchesFt);
 
-        // ─────────────────────────────────────────────────────────────────
         // 9. Implicit and explicit conversion to QuerySpec<T>
         //    ToQuerySpec() — creates a QuerySpec with only the specification predicate.
         //    ToQuerySpec(QuerySpec<T>) — combines the specification with
         //      additional query modifiers (sorting, pagination, etc.).
-        // ─────────────────────────────────────────────────────────────────
         QuerySpec<Customer> querySpec = activeSpec; // implicit operator: Specification<T> → QuerySpec<T>
         _logger.LogInformation("[ImplicitCast] QuerySpec created from ActiveCustomerSpec. Criteria: {N}", querySpec.Criteria.Length);
 

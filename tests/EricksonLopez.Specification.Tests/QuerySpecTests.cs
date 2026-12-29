@@ -11,12 +11,10 @@ namespace EricksonLopez.Specification.Tests;
 /// </summary>
 public sealed class QuerySpecTests
 {
-    // ──────────────────────────────────────────────────────────────────────────
     // Immutability
-    // ──────────────────────────────────────────────────────────────────────────
 
     [Fact]
-    public void Where_ReturnsNewInstance()
+    public void Where_Predicate_ReturnsNewInstance()
     {
         var original = QuerySpec<Customer>.Empty;
         var modified = original.Where(c => c.IsActive);
@@ -27,7 +25,7 @@ public sealed class QuerySpecTests
     }
 
     [Fact]
-    public void OrderBy_ReturnsNewInstance()
+    public void OrderBy_KeySelector_ReturnsNewInstance()
     {
         var original = QuerySpec<Customer>.Empty;
         var modified = original.OrderBy(c => c.Name);
@@ -38,7 +36,7 @@ public sealed class QuerySpecTests
     }
 
     [Fact]
-    public void Take_ReturnsNewInstance()
+    public void Take_Count_ReturnsNewInstance()
     {
         var original = QuerySpec<Customer>.Empty;
         var modified = original.Take(10);
@@ -48,12 +46,10 @@ public sealed class QuerySpecTests
         modified.TakeCount.Should().Be(10);
     }
 
-    // ──────────────────────────────────────────────────────────────────────────
     // Chaining
-    // ──────────────────────────────────────────────────────────────────────────
 
     [Fact]
-    public void ChainedOperations_AllAreAccumulated()
+    public void ChainedOperations_MultipleClauses_AllAreAccumulated()
     {
         var spec = QuerySpec<Customer>.Empty
             .Where(c => c.IsActive)
@@ -69,16 +65,14 @@ public sealed class QuerySpecTests
         spec.TakeCount.Should().Be(20);
     }
 
-    // ──────────────────────────────────────────────────────────────────────────
     // Pagination
-    // ──────────────────────────────────────────────────────────────────────────
 
     [Theory]
     [InlineData(1, 10, 0, 10)]
     [InlineData(2, 10, 10, 10)]
     [InlineData(3, 25, 50, 25)]
     [InlineData(1, 100, 0, 100)]
-    public void Page_CalculatesCorrectSkipAndTake(int page, int pageSize, int expectedSkip, int expectedTake)
+    public void Page_ValidPageAndSize_CalculatesCorrectSkipAndTake(int page, int pageSize, int expectedSkip, int expectedTake)
     {
         var spec = QuerySpec<Customer>.Empty.Page(page, pageSize);
 
@@ -114,38 +108,32 @@ public sealed class QuerySpecTests
         act.Should().Throw<ArgumentOutOfRangeException>();
     }
 
-    // ──────────────────────────────────────────────────────────────────────────
     // Ordering direction
-    // ──────────────────────────────────────────────────────────────────────────
 
     [Fact]
-    public void OrderBy_SetsAscendingDirection()
+    public void OrderBy_KeySelector_SetsAscendingDirection()
     {
         var spec = QuerySpec<Customer>.Empty.OrderBy(c => c.Name);
         spec.OrderClauses[0].Direction.Should().Be(OrderDirection.Ascending);
     }
 
     [Fact]
-    public void OrderByDescending_SetsDescendingDirection()
+    public void OrderByDescending_KeySelector_SetsDescendingDirection()
     {
         var spec = QuerySpec<Customer>.Empty.OrderByDescending(c => c.Name);
         spec.OrderClauses[0].Direction.Should().Be(OrderDirection.Descending);
     }
 
-    // ──────────────────────────────────────────────────────────────────────────
     // Flags
-    // ──────────────────────────────────────────────────────────────────────────
 
     [Fact]
-    public void Distinct_SetsIsDistinctTrue()
+    public void Distinct_CalledOnSpec_SetsIsDistinctTrue()
     {
         var spec = QuerySpec<Customer>.Empty.Distinct();
         spec.IsDistinct.Should().BeTrue();
     }
 
-    // ──────────────────────────────────────────────────────────────────────────
     // Null guards
-    // ──────────────────────────────────────────────────────────────────────────
 
     [Fact]
     public void Where_WithNullPredicate_ThrowsArgumentNullException()
@@ -161,9 +149,7 @@ public sealed class QuerySpecTests
         act.Should().Throw<ArgumentNullException>();
     }
 
-    // ──────────────────────────────────────────────────────────────────────────
     // Extensions
-    // ──────────────────────────────────────────────────────────────────────────
 
     [Fact]
     public void HasCriteria_EmptySpec_ReturnsFalse()
@@ -230,14 +216,14 @@ public sealed class QuerySpecTests
     }
 
     [Fact]
-    public void ThenBy_SetsAscendingDirection()
+    public void ThenBy_KeySelector_SetsAscendingDirection()
     {
         var spec = QuerySpec<Customer>.Empty.ThenBy(c => c.Name);
         spec.OrderClauses[0].Direction.Should().Be(OrderDirection.Ascending);
     }
 
     [Fact]
-    public void ThenByDescending_SetsDescendingDirection()
+    public void ThenByDescending_KeySelector_SetsDescendingDirection()
     {
         var spec = QuerySpec<Customer>.Empty.ThenByDescending(c => c.Name);
         spec.OrderClauses[0].Direction.Should().Be(OrderDirection.Descending);
@@ -266,12 +252,10 @@ public sealed class QuerySpecTests
         act.Should().Throw<ArgumentNullException>();
     }
 
-    // ──────────────────────────────────────────────────────────────────────────
     // Tagging
-    // ──────────────────────────────────────────────────────────────────────────
 
     [Fact]
-    public void TagWith_SetsTag()
+    public void TagWith_NonEmptyString_SetsTag()
     {
         var spec = QuerySpec<Customer>.Empty.TagWith("UserQuery");
         spec.Tag.Should().Be("UserQuery");
@@ -287,12 +271,10 @@ public sealed class QuerySpecTests
         act.Should().Throw<ArgumentException>();
     }
 
-    // ──────────────────────────────────────────────────────────────────────────
     // Keyset pagination & Cursor
-    // ──────────────────────────────────────────────────────────────────────────
 
     [Fact]
-    public void SeekAfter_SetsCursorClauseCorrectly()
+    public void SeekAfter_CursorValue_SetsCursorClauseCorrectly()
     {
         var spec = QuerySpec<Customer>.Empty.SeekAfter(c => c.Id, 100, 25);
         spec.Cursor.Should().NotBeNull();
@@ -304,7 +286,7 @@ public sealed class QuerySpecTests
     }
 
     [Fact]
-    public void SeekBefore_SetsCursorClauseCorrectly()
+    public void SeekBefore_CursorValue_SetsCursorClauseCorrectly()
     {
         var spec = QuerySpec<Customer>.Empty.SeekBefore(c => c.Id, 50, 10);
         spec.Cursor.Should().NotBeNull();
@@ -368,14 +350,12 @@ public sealed class QuerySpecTests
         spec.OrderClauses[2].Direction.Should().Be(OrderDirection.Descending);
 
         var cust = new Customer { Name = "Alice", CreditLimit = 500m, Id = 42 };
-        spec.OrderClauses[0].KeySelector.Compile()(cust).Should().Be("Alice");
-        spec.OrderClauses[1].KeySelector.Compile()(cust).Should().Be(500m);
-        spec.OrderClauses[2].KeySelector.Compile()(cust).Should().Be(42);
+        spec.OrderClauses[0].KeySelector.Compile().DynamicInvoke(cust).Should().Be("Alice");
+        spec.OrderClauses[1].KeySelector.Compile().DynamicInvoke(cust).Should().Be(500m);
+        spec.OrderClauses[2].KeySelector.Compile().DynamicInvoke(cust).Should().Be(42);
     }
 
-    // ──────────────────────────────────────────────────────────────────────────
     // Search
-    // ──────────────────────────────────────────────────────────────────────────
 
     [Fact]
     public void Search_WithNullSearchPhrase_ThrowsArgumentNullException()
@@ -464,7 +444,7 @@ public sealed class CursorClauseTests
     }
 
     [Fact]
-    public void Constructor_SetsProperties()
+    public void Constructor_ValidArguments_SetsProperties()
     {
         var clause = new CursorClause<Customer>(c => c.Id, 42, CursorDirection.Before);
         clause.KeySelector.Should().NotBeNull();
@@ -487,7 +467,7 @@ public sealed class OrderClauseTests
     }
 
     [Fact]
-    public void Constructor_SetsProperties()
+    public void Constructor_ValidArguments_SetsProperties()
     {
         var clause = new OrderClause<Customer>(c => c.Name, OrderDirection.Descending);
         clause.KeySelector.Should().NotBeNull();

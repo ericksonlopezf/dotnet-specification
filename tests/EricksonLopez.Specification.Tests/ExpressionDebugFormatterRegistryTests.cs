@@ -7,6 +7,7 @@ using Xunit;
 
 namespace EricksonLopez.Specification.Tests;
 
+[Collection("DebugFormatterRegistryTests")]
 public sealed class ExpressionDebugFormatterRegistryTests
 {
     [Fact]
@@ -27,6 +28,9 @@ public sealed class ExpressionDebugFormatterRegistryTests
 
             var result = ExpressionDebugFormatterRegistry.Format(expr);
             result.Should().Be("custom_output");
+
+            var nullAct = () => ExpressionDebugFormatterRegistry.Format(null!);
+            nullAct.Should().ThrowExactly<ArgumentNullException>().Which.ParamName.Should().Be("expression");
         }
         finally
         {

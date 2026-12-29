@@ -1,78 +1,72 @@
-﻿# Level 09: Official Extensions — Dapper, EF Core, MongoDB
+﻿# Level 09: Official Extensions — Dapper, EF Core, MongoDB, and Result
 
 ## Overview
 
-Level 9 demonstrates all official library integrations: Dapper SQL execution, EF Core helpers, and MongoDB.
+Level 9 demonstrates official infrastructure adapters: Dapper / ADO.NET SQL execution, Entity Framework Core, MongoDB C# Driver v3, and `EricksonLopez.Result`.
 
-## QuerySpecDapperExtensions
+## Dapper & Native AOT ADO.NET Execution
 
-Executes QuerySpec<T> directly against IDbConnection:
+```csharp
+using EricksonLopez.Specification.Dapper;
+using EricksonLopez.Specification.PostgreSql;
+using EricksonLopez.Specification.Sql;
 
-`csharp
-// QueryAsync — list with filters, ordering, pagination
-IEnumerable<Customer> customers = await connection.QueryAsync<Customer>(
-    spec, translator, dialect);
+var translator = new QuerySpecTranslator<Customer>("customers");
+var dialect = PostgreSqlDialect.Default;
 
-// QueryFirstOrDefaultAsync — single entity
-Customer? first = await connection.QueryFirstOrDefaultAsync<Customer>(
-    spec, translator, dialect);
+// Dapper execution over IDbConnection
+IEnumerable<Customer> customers = await connection.QueryAsync(spec, translator, dialect);
+Customer? first = await connection.QueryFirstOrDefaultAsync(spec, translator, dialect);
+Customer? single = await connection.QuerySingleOrDefaultAsync(spec, translator, dialect);
+int count = await connection.CountAsync(spec, translator, dialect);
+bool exists = await connection.AnyAsync(spec, translator, dialect);
 
-// CountAsync — scalar count
-int count = await connection.CountAsync<Customer>(
-    spec, translator, dialect);
+// Transactional Dapper execution over canonical IUnitOfWork (SpecificationDapperExtensions)
+await using IUnitOfWork uow = await connection.BeginUnitOfWorkAsync();
+IEnumerable<Customer> uowRows = await uow.QueryAsync(spec, translator, dialect);
+await uow.CommitAsync();
 
-// AnyAsync — existence check
-bool exists = await connection.AnyAsync<Customer>(
-    spec, translator, dialect);
-`
+// 100% Native AOT execution over DbConnection without reflection materialization
+IReadOnlyList<Customer> aotRows = await dbConnection.QueryAsync(
+    spec,
+    translator,
+    dialect,
+    static r => new Customer { Id = r.GetGuid(0), Name = r.GetString(1) });
+```
 
-## QuerySpecLinqExtensions / QuerySpecEfCoreExtensions
+## Entity Framework Core Integration
 
-`csharp
-// LINQ Apply — works with EF Core DbSet or any IQueryable
-IQueryable<Customer> query = dbContext.Customers.Apply(spec);
+```csharp
+using EricksonLopez.Specification.EntityFrameworkCore;
 
-// EF Core specific options
-IQueryable<Customer> splitQuery = dbContext.Customers
-    .Apply(spec, asSplitQuery: true, ignoreAutoIncludes: true);
-`
+// Enable Spec.FullText SQL translation on DbContextOptionsBuilder
+optionsBuilder.UseNpgsql(connectionString).UseSpecification();
 
-## EF Core Dependency Injection
+// Register EfReadRepository<TDbContext, TEntity> in Dependency Injection
+services.AddSpecificationEntityFramework<AppDbContext>();
+services.AddEfReadRepository<AppDbContext, Customer>();
+```
 
-`csharp
-services.AddSpecificationEntityFramework();
-services.AddEfReadRepository<MyDbContext, Customer>();
-// Registers EfReadRepository<MyDbContext, Customer> : IReadRepository<Customer>
-`
+## MongoDB Driver v3 Integration
 
-## MongoSpecificationEvaluator
+```csharp
+using EricksonLopez.Specification.MongoDB;
 
-`csharp
-// Build FilterDefinition and SortDefinition
-FilterDefinition<Customer> filter = MongoSpecificationEvaluator.GetFilter(spec);
-SortDefinition<Customer>? sort = MongoSpecificationEvaluator.GetSort(spec);
+IReadRepository<CustomerDocument> repository = new MongoReadRepository<CustomerDocument>(collection);
+IReadOnlyList<CustomerDocument> page = await repository.ListAsync(spec, ct);
+int totalMatching = await repository.CountAsync(spec, ct);
+```
 
-// Fluent find
-IFindFluent<Customer, Customer> find = collection.Find(spec);
+## Supported SQL Dialects
 
-// Apply to existing find
-findFluent.ApplySpecification(spec);
-
-// Async execution
-IReadOnlyList<Customer> results = await collection.FindAsync(spec);
-long count = await collection.CountDocumentsAsync(spec);
-`
-
-## Dialect Selection
-
-| Database | Dialect | NuGet |
+| Database | Dialect | NuGet Package |
 |---|---|---|
-| PostgreSQL | PostgreSqlDialect.Default | EricksonLopez.Specification.PostgreSql |
-| SQL Server | MsSqlDialect.Default | EricksonLopez.Specification.MsSql |
-| SQLite | SqliteDialect.Default | EricksonLopez.Specification.Sqlite |
-| MySQL | MySqlDialect.Default | EricksonLopez.Specification.MySql |
-| MariaDB | MariaDbDialect.Default | EricksonLopez.Specification.MariaDb |
-| Oracle | OracleDialect.Default | EricksonLopez.Specification.Oracle |
+| PostgreSQL | `PostgreSqlDialect.Default` | `EricksonLopez.Specification.PostgreSql` |
+| SQL Server | `MsSqlDialect.Default` | `EricksonLopez.Specification.MsSql` |
+| SQLite | `SqliteDialect.Default` | `EricksonLopez.Specification.Sqlite` |
+| MySQL | `MySqlDialect.Default` | `EricksonLopez.Specification.MySql` |
+| MariaDB | `MariaDbDialect.Default` | `EricksonLopez.Specification.MariaDb` |
+| Oracle | `OracleDialect.Default` / `OracleDialect.Uppercase` | `EricksonLopez.Specification.Oracle` |
 
 ## Running Example
 

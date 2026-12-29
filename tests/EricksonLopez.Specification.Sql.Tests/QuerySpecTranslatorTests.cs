@@ -12,9 +12,7 @@ using Xunit;
 
 namespace EricksonLopez.Specification.Sql.Tests;
 
-// ─────────────────────────────────────────────────────────
 // Test entities
-// ─────────────────────────────────────────────────────────
 
 public struct CustomScore
 {
@@ -401,13 +399,13 @@ public sealed class MsSqlDialectTests : IDisposable
     }
 
     [Fact]
-    public void QuoteIdentifier_WrapsWithSquareBrackets()
+    public void QuoteIdentifier_StandardIdentifier_WrapsWithSquareBrackets()
     {
         _dialect.QuoteIdentifier("my_table").Should().Be("[my_table]");
     }
 
     [Fact]
-    public void QuoteIdentifier_EscapesInternalClosingBracket()
+    public void QuoteIdentifier_EmbeddedClosingBracket_EscapesInternalClosingBracket()
     {
         _dialect.QuoteIdentifier("bad]name").Should().Be("[bad]]name]");
     }
@@ -493,7 +491,7 @@ public sealed class MsSqlDialectTests : IDisposable
     }
 
     [Fact]
-    public void Render_AllParametersNamedNotInterpolated()
+    public void Render_ParameterizedValues_UsesNamedParametersNotInterpolation()
     {
         var spec = QuerySpec<Customer>.Empty.Where(c => c.CreditLimit > 9999.99m);
         var model = _translator.Translate(spec);
@@ -593,9 +591,17 @@ public sealed class MsSqlDialectTests : IDisposable
     [Fact]
     public void Translate_ComparisonWithoutColumn_ThrowsNotSupportedException()
     {
-        var spec = QuerySpec<Customer>.Empty.Where(c => 1 == 1);
+        var p = Expression.Parameter(typeof(Customer), "c");
+        var nonColumnBinary = Expression.Lambda<Func<Customer, bool>>(
+            Expression.Equal(Expression.Constant(1), Expression.Constant(1)),
+            p);
+        var spec = QuerySpec<Customer>.Empty.Where(nonColumnBinary);
         var act = () => _translator.Translate(spec);
         act.Should().Throw<NotSupportedException>();
+
+        // Conversely, Spec.True<Customer>() (ConstantExpression(true)) translates to BooleanConstantPredicateNode(true) (SPEC-AUD-0005)
+        var trueModel = _translator.Translate(Spec.True<Customer>().ToQuerySpec());
+        trueModel.Filters.Should().ContainSingle().Which.Should().Be(new BooleanConstantPredicateNode(true));
     }
 
     [Fact]
@@ -694,13 +700,13 @@ public sealed class MsSqlDialectTests : IDisposable
     }
 
     [Fact]
-    public void DialectName_IsSqlServer()
+    public void DialectName_DefaultSqlServer_IsSqlServer()
     {
         _dialect.DialectName.Should().Be("SQL Server");
     }
 
     [Fact]
-    public void ParameterPrefix_IsAtSign()
+    public void ParameterPrefix_DefaultSqlServer_IsAtSign()
     {
         _dialect.ParameterPrefix.Should().Be("@");
     }
@@ -762,15 +768,16 @@ public sealed class MsSqlDialectTests : IDisposable
     }
 
     [Fact]
-    public void Render_RawPredicateNode_ProducesRawSql()
+    public void Render_BooleanConstantPredicateNode_ProducesDeterministicLiteral()
     {
         var model = new QueryModel
         {
             TableName = "T",
-            Filters = [new RawPredicateNode("1 = 1")]
+            Filters = [new BooleanConstantPredicateNode(true)]
         };
         var result = _dialect.Render(model);
         result.Sql.Should().Contain("1 = 1");
+        typeof(SqlPredicateNode).Assembly.GetType("EricksonLopez.Specification.Sql.RawPredicateNode").Should().BeNull();
     }
 
     [Fact]
@@ -871,7 +878,6 @@ public sealed class SnakeCaseColumnNameResolverTests
     }
 }
 
-// ─────────────────────────────────────────────────────────
 /// <summary>
 /// Tests verifying that string LIKE predicates produce the correct SQL LIKE patterns.
 /// </summary>
@@ -921,7 +927,7 @@ public sealed class LikePredicateTests : IDisposable
     }
 
     [Fact]
-    public void Contains_ProducesPercentArgPercentPattern()
+    public void Contains_StringArgument_ProducesPercentArgPercentPattern()
     {
         var spec = QuerySpec<Customer>.Empty.Where(c => c.Name.Contains("corp"));
         var model = _translator.Translate(spec);
@@ -959,7 +965,7 @@ public sealed class LikePredicateTests : IDisposable
     }
 
     [Fact]
-    public void AllThreeMethods_ProduceDifferentParameterValues()
+    public void AllThreeMethods_SamePatternArgument_ProduceDifferentParameterValues()
     {
         var containsSpec = QuerySpec<Customer>.Empty.Where(c => c.Name.Contains("x"));
         var startsSpec = QuerySpec<Customer>.Empty.Where(c => c.Name.StartsWith("x"));

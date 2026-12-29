@@ -4,6 +4,8 @@
 
 Accepted
 
+> **v3.0.0 Evolution Note (`BC-019`)**: `ExpressionSimplifier` was internalized (`internal static`) in `v3.0.0`; automatic boolean constant folding inside `CompositeSpecification<T>` remains active transparently.
+
 ## Date
 
 2026-08-14

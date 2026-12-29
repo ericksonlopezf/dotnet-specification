@@ -8,7 +8,7 @@ This document provides a comprehensive overview of the `EricksonLopez.Specificat
 
 ## 1. Executive Summary
 
-EricksonLopez.Specification is a **composable, AOT-first, provider-agnostic predicate and query descriptor library** multi-targeting .NET 8 and .NET 10.
+EricksonLopez.Specification is a **composable, AOT-first, provider-agnostic predicate and query descriptor library** targeting .NET 10 LTS (`net10.0`), with `netstandard2.0` Roslyn analyzers and source generators.
 
 **Three non-negotiable design constraints**:
 
@@ -45,54 +45,52 @@ This diagram shows how a `Specification<T>` travels from the Domain layer, is pa
 
 ```mermaid
 flowchart TD
-    %% Architecture Layers
     subgraph Domain["Domain Layer"]
-        Spec[Specification&lt;T&gt;]
+        Spec["Specification&lt;T&gt;"]
         SpecDesc["Contains Pure Rule (Expression)"]
         Spec --- SpecDesc
     end
 
     subgraph Application["Application Layer"]
-        QuerySpec[QuerySpec&lt;T&gt;]
+        QuerySpec["QuerySpec&lt;T&gt;"]
         QueryDesc["Adds Sorting and Pagination"]
         QuerySpec --- QueryDesc
     end
 
     subgraph CoreEngine["Specification Engine"]
-        Composer[ExpressionComposer]
-        Simplifier[ExpressionSimplifier]
-        Hasher[ExpressionHasher]
+        Composer["ExpressionComposer"]
+        Interpreter["ExpressionInterpreter"]
+        Cache["ExpressionCompilationCache"]
     end
 
     subgraph Infrastructure["Infrastructure Layer"]
         direction LR
         subgraph LinqProvider["LINQ Provider (EF Core)"]
-            ApplyExt[QuerySpecLinqExtensions.Apply]
-            IQueryable[IQueryable&lt;T&gt;]
+            ApplyExt["QuerySpecLinqExtensions.Apply()"]
+            IQueryable["IQueryable&lt;T&gt;"]
         end
         subgraph SqlProvider["SQL Provider (Dapper)"]
-            Translator[QuerySpecTranslator&lt;T&gt;]
-            QueryModel[QueryModel AST]
-            Dialect[ISqlDialect]
-            SqlQuery[SqlQuery String]
+            Translator["QuerySpecTranslator&lt;T&gt;"]
+            QueryModel["QueryModel AST"]
+            Dialect["ISqlDialect"]
+            SqlQuery["SqlQuery String"]
         end
     end
 
-    %% Relationships
-    Spec -->|.And() / .Or()| Composer
-    Composer --> Simplifier
-    Simplifier --> QuerySpec
-    Spec -->|Direct| QuerySpec
-    
-    QuerySpec -->|LINQ Usage| ApplyExt
-    ApplyExt --> IQueryable
-    IQueryable -->|LINQ Provider| Database[(Database)]
+    Spec -->|".And() / .Or()"| Composer
+    Composer --> QuerySpec
+    Spec -->|"IsSatisfiedBy()"| Interpreter
+    Spec -->|"Direct"| QuerySpec
 
-    QuerySpec -->|SQL Usage| Translator
-    Translator -->|Translates| QueryModel
-    QueryModel -->|Renders| Dialect
+    QuerySpec -->|"LINQ Usage"| ApplyExt
+    ApplyExt --> IQueryable
+    IQueryable -->|"LINQ Provider"| Database["Database"]
+
+    QuerySpec -->|"SQL Usage"| Translator
+    Translator -->|"Translates"| QueryModel
+    QueryModel -->|"Renders"| Dialect
     Dialect --> SqlQuery
-    SqlQuery -->|Executes (Dapper)| Database
+    SqlQuery -->|"Executes (Dapper)"| Database
 ```
 
 ---
@@ -116,25 +114,26 @@ This state diagram shows in what form the logical expression travels through the
 
 ```mermaid
 stateDiagram-v2
-    [*] --> ExpressionTree: Creation of Specification&lt;T&gt;
-    
+    [*] --> ExpressionTree: "Creation of Specification<T>"
+
     state ExpressionTree {
-        [*] --> Unsimplified
-        Unsimplified --> Simplified: ExpressionSimplifier.Simplify()
-        Simplified --> [*]
+        [*] --> Constructed
+        Constructed --> Composed: "ExpressionComposer.And/Or/Not"
+        Composed --> [*]
     }
-    
-    ExpressionTree --> Hashed: ExpressionHasher.ComputeHash() (Optional Cache)
-    
-    ExpressionTree --> IQueryable: QuerySpecLinqExtensions.Apply()
-    IQueryable --> Native_SQL_EF: EF Core Translation
-    
-    ExpressionTree --> SqlAST: QuerySpecTranslator.Translate()
-    SqlAST --> SqlString: ISqlDialect.Render()
-    
-    Native_SQL_EF --> Executed: Provider db.Execute()
-    SqlString --> Executed: Dapper connection.Query()
-    
+
+    ExpressionTree --> InterpretedAOT: "ExpressionInterpreter.Evaluate()"
+
+    ExpressionTree --> IQueryable: "QuerySpecLinqExtensions.Apply()"
+    IQueryable --> Native_SQL_EF: "EF Core Translation"
+
+    ExpressionTree --> SqlAST: "QuerySpecTranslator<T>.Translate()"
+    SqlAST --> SqlString: "ISqlDialect.Render()"
+
+    Native_SQL_EF --> Executed: "EfReadRepository.ListAsync()"
+    SqlString --> Executed: "Dapper connection.QueryAsync()"
+
+    InterpretedAOT --> [*]
     Executed --> [*]
 ```
 
@@ -178,16 +177,15 @@ sequenceDiagram
 | Component | AOT | Notes |
 |---|---|---|
 | `Specification<T>` (base) | Full | Lazy<T>, no dynamic code |
-| `ExpressionComposer` | Full | Pure expression manipulation |
-| `ExpressionSimplifier` | Full | ExpressionVisitor, BCL |
-| `ExpressionHasher` | Full | struct HashCode |
-| `ExpressionInterpreter` | Compatible w/ annotations | PropertyInfo.GetValue -> `[DynamicallyAccessedMembers]` |
-| `ExpressionCompilationCache` | JIT-only | `[RequiresDynamicCode]` annotated |
+| `ExpressionComposer` | Full | Pure expression manipulation (`MaxDepth = 64`) |
+| `ExpressionInterpreter` | Compatible w/ annotations | PropertyInfo.GetValue -> `[DynamicallyAccessedMembers]` + `SafeAllowedTypes` |
+| `ExpressionCompilationCache` | JIT-only | `[RequiresDynamicCode]` annotated (LRU `Capacity = 512`) |
 | `QuerySpec<T>` | Full | Sealed record, ImmutableArray |
 | `QuerySpecLinqExtensions` | Full | Passes expr to provider |
-| `QuerySpecTranslator<T>` | Partial | FieldInfo.GetValue -> `[RequiresUnreferencedCode]` |
+| `QuerySpecTranslator<T>` | Annotated | FieldInfo.GetValue -> `[RequiresUnreferencedCode]` |
 | `ISqlDialect.Render()` | Full | Pure string building |
-| Analyzers | Full | Compile-time only |
+| `SqlConnectionExtensions` | Full | Native AOT `DbDataReader` execution |
+| Analyzers / Generators | N/A (Build-time) | Compile-time only (`netstandard2.0`) |
 
 **Forbidden in AOT path**: `Reflection.Emit`, dynamic types, unannotated `PropertyInfo.GetValue`.
 
@@ -207,10 +205,11 @@ classDiagram
     
     class EricksonLopez_Specification {
         +Specification&lt;T&gt;
+        +Spec
         +ExpressionComposer
-        +ExpressionSimplifier
-        +ExpressionHasher
         +ExpressionInterpreter
+        +ExpressionCompilationCache
+        +SpecificationDiagnostics
     }
 
     class EricksonLopez_Specification_Linq {
@@ -253,18 +252,20 @@ classDiagram
     }
 
     class EricksonLopez_Specification_EntityFrameworkCore {
-        +SpecificationEvaluator
-        +EfRepository&lt;T&gt;
+        +ISpecificationEvaluator
+        +EfSpecificationEvaluator
+        +EfReadRepository&lt;TDbContext, TEntity&gt;
+        +QuerySpecEfCoreExtensions
     }
 
     class EricksonLopez_Specification_MongoDB {
-        +MongoFilterCompiler
-        +MongoSortCompiler
+        +MongoSpecificationEvaluator
         +MongoSpecificationExtensions
+        +MongoReadRepository&lt;TDocument&gt;
     }
 
     class EricksonLopez_Specification_DapperExtensions {
-        +DapperExtensionsIntegration
+        +SpecificationDapperExtensions
     }
 
     class EricksonLopez_Specification_Result {
@@ -282,11 +283,12 @@ classDiagram
     EricksonLopez_Specification_Oracle --> EricksonLopez_Specification_Sql
     EricksonLopez_Specification_Dapper --> EricksonLopez_Specification_Sql
     EricksonLopez_Specification_EntityFrameworkCore --> EricksonLopez_Specification_Abstractions
+    EricksonLopez_Specification_EntityFrameworkCore --> EricksonLopez_Specification
     EricksonLopez_Specification_EntityFrameworkCore --> EricksonLopez_Specification_Linq
     EricksonLopez_Specification_MongoDB --> EricksonLopez_Specification_Abstractions
-    EricksonLopez_Specification_MongoDB --> EricksonLopez_Specification_Linq
     EricksonLopez_Specification_DapperExtensions --> EricksonLopez_Specification
     EricksonLopez_Specification_DapperExtensions --> EricksonLopez_Specification_Sql
+    EricksonLopez_Specification_DapperExtensions --> EricksonLopez_Specification_Dapper
     EricksonLopez_Specification_Result --> EricksonLopez_Specification_Abstractions
 ```
 

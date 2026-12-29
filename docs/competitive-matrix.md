@@ -132,7 +132,7 @@ Legend: Native=first-class | Partial=limited/workaround | Rejected=intentionally
 
 | Feature | EricksonLopez | Ardalis | LinqKit |
 |---|---|---|---|
-| Roslyn diagnostic analyzers | SPEC001-SPEC011 + CodeFixes | None | None |
+| Roslyn diagnostic analyzers | SPEC001-SPEC013 + CodeFixes | None | None |
 | SPEC003: blocks `Expression.Invoke` | Yes | None | None |
 | SPEC001: enforces sealed specs | Yes | None | None |
 | SPEC007: warns non-translatable methods | Yes | None | None |
@@ -169,7 +169,7 @@ Legend: Native=first-class | Partial=limited/workaround | Rejected=intentionally
 1. **Only** spec library with NativeAOT-safe in-memory evaluation (`ExpressionInterpreter`)
 2. **Only** spec library with Expression->SQL pipeline for Dapper across 6 dialects (`QuerySpecTranslator<T>` + `ISqlDialect`)
 3. **Only** spec library guaranteeing `Expression.Invoke`-free composition (`ParameterReplacer`)
-4. **Only** spec library shipping 11 Roslyn analyzers (`SPEC001-SPEC011`) & automated CodeFix providers
+4. **Only** spec library shipping 13 Roslyn analyzers (`SPEC001-SPEC013`) & automated CodeFix providers
 5. **Only** spec library with immutable thread-safe query descriptor as sealed record
 6. **Only** spec library with structural expression hashing for cache keys
 7. **Only** spec library with boolean constant folding (`ExpressionSimplifier`)
@@ -197,7 +197,7 @@ Legend: Native=first-class | Partial=limited/workaround | Rejected=intentionally
 **DO NOT compete**: Ardalis's EF Core CRUD teams (18.8M user base; no compelling switch reason)
 
 **OWN the niche**:
-- Teams using NativeAOT (.NET 9+ AOT, MAUI, serverless, edge)
+- Teams using NativeAOT (.NET 10 AOT, MAUI, serverless, edge)
 - Teams using Dapper alongside or instead of EF Core (500M+ downloads)
 - Teams with strict DDD architecture (predicate-only specifications enforced)
 - Teams wanting compile-time architectural guardrails

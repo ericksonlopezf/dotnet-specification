@@ -13,7 +13,7 @@ public sealed class OracleDialectTests
     private readonly OracleDialect _dialect = OracleDialect.Default;
 
     [Fact]
-    public void DialectProperties_ReturnExpectedValues()
+    public void DialectProperties_DefaultInstance_ReturnExpectedValues()
     {
         _dialect.DialectName.Should().Be("Oracle");
         _dialect.ParameterPrefix.Should().Be(":");
@@ -23,7 +23,7 @@ public sealed class OracleDialectTests
     [InlineData("customers", "\"customers\"")]
     [InlineData("order_items", "\"order_items\"")]
     [InlineData("table\"name", "\"table\"\"name\"")]
-    public void QuoteIdentifier_QuotesWithDoubleQuotes(string input, string expected)
+    public void QuoteIdentifier_ValidIdentifier_QuotesWithDoubleQuotes(string input, string expected)
     {
         _dialect.QuoteIdentifier(input).Should().Be(expected);
     }
@@ -281,7 +281,7 @@ public sealed class OracleDialectTests
     }
 
     [Fact]
-    public void Render_ComplexTreeWithAndOrNot()
+    public void Render_ComplexTreeWithAndOrNot_GeneratesExpectedSql()
     {
         var left = new BinaryPredicateNode("is_active", SqlBinaryOperator.Equal, "p1");
         var right = new BinaryPredicateNode("is_vip", SqlBinaryOperator.Equal, "p2");
@@ -555,16 +555,17 @@ public sealed class OracleDialectTests
     }
 
     [Fact]
-    public void Render_RawPredicateNode_RendersDirectSql()
+    public void RawPredicateNode_IsDeleted_AndColumnComparisonRendersQuotedIdentifiers()
     {
+        typeof(SqlPredicateNode).Assembly.GetType("EricksonLopez.Specification.Sql.RawPredicateNode").Should().BeNull();
         var model = new QueryModel
         {
             TableName = "products",
-            Filters = [new RawPredicateNode("EXISTS (SELECT 1 FROM Other)")]
+            Filters = [new ColumnComparisonPredicateNode("price", SqlBinaryOperator.GreaterThan, "cost")]
         };
 
         var query = _dialect.Render(model);
-        query.Sql.Should().Be("SELECT * FROM \"products\" WHERE EXISTS (SELECT 1 FROM Other)");
+        query.Sql.Should().Be("SELECT * FROM \"products\" WHERE \"price\" > \"cost\"");
     }
 
     [Fact]
@@ -618,6 +619,148 @@ public sealed class OracleDialectTests
         var act = () => _dialect.Render(model);
         act.Should().Throw<NotSupportedException>()
             .WithMessage("*Operator '999' is not supported by Oracle dialect.*");
+    }
+
+    [Fact]
+    public void QuoteIdentifier_UppercaseAndNullByte_BehavesAccordingToConfiguration()
+    {
+        OracleDialect.Uppercase.QuoteIdentifier("customers").Should().Be("\"CUSTOMERS\"");
+        _dialect.QuoteIdentifier("customers").Should().Be("\"customers\"");
+
+        var act = () => _dialect.QuoteIdentifier("bad\0col");
+        act.Should().Throw<ArgumentException>();
+    }
+
+    [Fact]
+    public void Render_CoerceBooleanToNumber_ConvertsBoolToOneOrZeroAndPreservesOtherTypes()
+    {
+        var dialect = new OracleDialect(uppercaseIdentifiers: false, coerceBooleanToNumber: true);
+        var model = new QueryModel
+        {
+            TableName = "users",
+            Parameters =
+            [
+                new SqlParameter("pTrue", true),
+                new SqlParameter("pFalse", false),
+                new SqlParameter("pStr", "hello")
+            ]
+        };
+
+        var query = dialect.Render(model);
+
+        query.Parameters["pTrue"].Should().Be(1);
+        query.Parameters["pFalse"].Should().Be(0);
+        query.Parameters["pStr"].Should().Be("hello");
+    }
+
+    [Fact]
+    public void Render_InPredicateExceeding1000Items_ChunksIntoOrAndBlocks()
+    {
+        var values1000 = System.Linq.Enumerable.ToArray(System.Linq.Enumerable.Range(1, 1000));
+        var values1001 = System.Linq.Enumerable.ToArray(System.Linq.Enumerable.Range(1, 1001));
+        var values2000 = System.Linq.Enumerable.ToArray(System.Linq.Enumerable.Range(1, 2000));
+
+        var exactModel = new QueryModel
+        {
+            TableName = "items",
+            Filters = [new InPredicateNode("id", "p1")],
+            Parameters = [new SqlParameter("p1", values1000)]
+        };
+        var exactQuery = _dialect.Render(exactModel);
+        exactQuery.Sql.Should().StartWith("SELECT * FROM \"items\" WHERE \"id\" IN (:p1_0,");
+        exactQuery.Sql.Should().NotContain(" OR ");
+
+        var exactMultipleModel = new QueryModel
+        {
+            TableName = "items",
+            Filters = [new InPredicateNode("id", "p1")],
+            Parameters = [new SqlParameter("p1", values2000)]
+        };
+        var exactMultipleQuery = _dialect.Render(exactMultipleModel);
+        exactMultipleQuery.Sql.Should().EndWith(":p1_1999))");
+        exactMultipleQuery.Sql.Should().NotContain("IN ()");
+
+        var chunkedModel = new QueryModel
+        {
+            TableName = "items",
+            Filters = [new InPredicateNode("id", "p1")],
+            Parameters = [new SqlParameter("p1", values1001)]
+        };
+        var chunkedQuery = _dialect.Render(chunkedModel);
+        chunkedQuery.Sql.Should().StartWith("SELECT * FROM \"items\" WHERE (\"id\" IN (:p1_0,");
+        chunkedQuery.Sql.Should().Contain(":p1_999) OR \"id\" IN (:p1_1000))");
+
+        var negatedChunkedModel = new QueryModel
+        {
+            TableName = "items",
+            Filters = [new InPredicateNode("id", "p1") { Negated = true }],
+            Parameters = [new SqlParameter("p1", values1001)]
+        };
+        var negatedChunkedQuery = _dialect.Render(negatedChunkedModel);
+        negatedChunkedQuery.Sql.Should().StartWith("SELECT * FROM \"items\" WHERE (\"id\" NOT IN (:p1_0,");
+        negatedChunkedQuery.Sql.Should().Contain(":p1_999) AND \"id\" NOT IN (:p1_1000))");
+    }
+
+    [Fact]
+    public void Render_DistinctWithSkipAndNoOrders_EmitsOrderByOne()
+    {
+        var model = new QueryModel
+        {
+            TableName = "T",
+            IsDistinct = true,
+            Skip = 10
+        };
+
+        var query = _dialect.Render(model);
+
+        query.Sql.Should().Be("SELECT DISTINCT * FROM \"T\" ORDER BY 1 OFFSET :_skip ROWS");
+    }
+
+    [Fact]
+    public void Render_TableAliasWithNullByte_ThrowsArgumentException()
+    {
+        var model = new QueryModel
+        {
+            TableName = "T",
+            TableAlias = "a\0b"
+        };
+
+        var act = () => _dialect.Render(model);
+
+        act.Should().Throw<ArgumentException>().Which.ParamName.Should().Be("model");
+    }
+
+    [Fact]
+    public void ProtectedOverrides_NullAndNulGuards_EnforceContracts()
+    {
+        const System.Reflection.BindingFlags flags = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+        var renderFrom = typeof(OracleDialect).GetMethod("RenderFromClause", flags)!;
+        var renderIn = typeof(OracleDialect).GetMethod("RenderInPredicate", flags)!;
+        var renderPagination = typeof(OracleDialect).GetMethod("RenderPagination", flags)!;
+        var renderFt = typeof(OracleDialect).GetMethod("RenderFullTextPredicate", flags)!;
+
+        var sb = new System.Text.StringBuilder();
+        var model = new QueryModel { TableName = "T" };
+        var parameters = new Dictionary<string, object?>();
+        var expansions = new Dictionary<string, IReadOnlyList<string>>();
+        var validIn = new InPredicateNode("col", "p1");
+        var validFt = new FullTextPredicateNode("col", "p1");
+
+        ((Action)(() => renderFrom.Invoke(_dialect, [null, model]))).Should().Throw<System.Reflection.TargetInvocationException>().WithInnerException<ArgumentNullException>();
+        ((Action)(() => renderFrom.Invoke(_dialect, [sb, null]))).Should().Throw<System.Reflection.TargetInvocationException>().WithInnerException<ArgumentNullException>();
+
+        ((Action)(() => renderIn.Invoke(_dialect, [null, validIn, expansions]))).Should().Throw<System.Reflection.TargetInvocationException>().WithInnerException<ArgumentNullException>();
+        ((Action)(() => renderIn.Invoke(_dialect, [sb, null, expansions]))).Should().Throw<System.Reflection.TargetInvocationException>().WithInnerException<ArgumentNullException>();
+        ((Action)(() => renderIn.Invoke(_dialect, [sb, validIn, null]))).Should().Throw<System.Reflection.TargetInvocationException>().WithInnerException<ArgumentNullException>();
+        ((Action)(() => renderIn.Invoke(_dialect, [sb, new InPredicateNode("bad\0col", "p1"), expansions]))).Should().Throw<System.Reflection.TargetInvocationException>().WithInnerException<ArgumentException>().Which.ParamName.Should().Be("inNode");
+
+        ((Action)(() => renderPagination.Invoke(_dialect, [null, model, parameters]))).Should().Throw<System.Reflection.TargetInvocationException>().WithInnerException<ArgumentNullException>();
+        ((Action)(() => renderPagination.Invoke(_dialect, [sb, null, parameters]))).Should().Throw<System.Reflection.TargetInvocationException>().WithInnerException<ArgumentNullException>();
+        ((Action)(() => renderPagination.Invoke(_dialect, [sb, model, null]))).Should().Throw<System.Reflection.TargetInvocationException>().WithInnerException<ArgumentNullException>();
+
+        ((Action)(() => renderFt.Invoke(_dialect, [null, validFt]))).Should().Throw<System.Reflection.TargetInvocationException>().WithInnerException<ArgumentNullException>();
+        ((Action)(() => renderFt.Invoke(_dialect, [sb, null]))).Should().Throw<System.Reflection.TargetInvocationException>().WithInnerException<ArgumentNullException>();
+        ((Action)(() => renderFt.Invoke(_dialect, [sb, new FullTextPredicateNode("bad\0col", "p1")]))).Should().Throw<System.Reflection.TargetInvocationException>().WithInnerException<ArgumentException>().Which.ParamName.Should().Be("fullText");
     }
 
     private sealed record CustomUnknownSqlPredicateNode : SqlPredicateNode;

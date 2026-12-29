@@ -1,10 +1,12 @@
 // Copyright © Erickson Lopez. MIT License.
 using System;
+using System.Diagnostics.Metrics;
 using System.Linq;
 using System.Linq.Expressions;
 using System.Threading;
 using System.Threading.Tasks;
 using AwesomeAssertions;
+using EricksonLopez.Specification.Diagnostics;
 using Xunit;
 
 namespace EricksonLopez.Specification.Tests;
@@ -167,7 +169,7 @@ public sealed class ExpressionCompilationCacheTests : IDisposable
     }
 
     [Fact]
-    public void Clear_EmptiesCache()
+    public void Clear_PopulatedCache_EmptiesCache()
     {
         Expression<Func<Customer, bool>> expr = c => c.IsActive;
         ExpressionCompilationCache.GetOrCompile(expr);
@@ -178,7 +180,7 @@ public sealed class ExpressionCompilationCacheTests : IDisposable
     }
 
     [Fact]
-    public void Capacity_DefaultsTo512()
+    public void Capacity_DefaultOptions_DefaultsTo512()
     {
         ExpressionCompilationCache.Capacity.Should().Be(512);
     }
@@ -248,6 +250,82 @@ public sealed class ExpressionCompilationCacheTests : IDisposable
 
         // Reset capacity
         ExpressionCompilationCache.Capacity = 512;
+    }
+
+    [Fact]
+    public void GetOrCompile_BatchEvictionAndTrimExcess_KillAllMutants()
+    {
+        long misses = 0;
+        long hits = 0;
+        long compiled = 0;
+        using var meterListener = new MeterListener();
+        meterListener.InstrumentPublished = (inst, listener) =>
+        {
+            if (inst.Meter.Name == SpecificationDiagnostics.MeterName)
+            {
+                listener.EnableMeasurementEvents(inst);
+            }
+        };
+        meterListener.SetMeasurementEventCallback<long>((inst, val, _, _) =>
+        {
+            if (inst.Name == SpecificationDiagnostics.ExpressionCacheMisses.Name) Interlocked.Add(ref misses, val);
+            else if (inst.Name == SpecificationDiagnostics.ExpressionCacheHits.Name) Interlocked.Add(ref hits, val);
+            else if (inst.Name == SpecificationDiagnostics.SpecificationsCompiled.Name) Interlocked.Add(ref compiled, val);
+        });
+        meterListener.Start();
+
+        ExpressionCompilationCache.Clear();
+        int prevCap = ExpressionCompilationCache.Capacity;
+
+        try
+        {
+            ExpressionCompilationCache.Capacity = 12;
+            var distinctExprs = Enumerable.Range(1000, 13)
+                .Select(k =>
+                {
+                    var param = Expression.Parameter(typeof(Customer), "c");
+                    return Expression.Lambda<Func<Customer, bool>>(
+                        Expression.Equal(Expression.Property(param, nameof(Customer.Id)), Expression.Constant(k)),
+                        param);
+                })
+                .ToArray();
+
+            var delegates = new Func<Customer, bool>[12];
+            for (int i = 0; i < 12; i++)
+            {
+                delegates[i] = ExpressionCompilationCache.GetOrCompile(distinctExprs[i]);
+            }
+
+            ExpressionCompilationCache.CachedCount.Should().Be(12);
+            Volatile.Read(ref misses).Should().BeGreaterThanOrEqualTo(12);
+            Volatile.Read(ref compiled).Should().BeGreaterThanOrEqualTo(12);
+
+            // Adding 13th triggers TrimExcess(11, batched: true): excess=1 + batch=(11/10=1) => removes 2 oldest (#0, #1) => CachedCount becomes 11
+            var del12 = ExpressionCompilationCache.GetOrCompile(distinctExprs[12]);
+            ExpressionCompilationCache.CachedCount.Should().Be(11);
+            ReferenceEquals(ExpressionCompilationCache.GetOrCompile(distinctExprs[2]), delegates[2]).Should().BeTrue();
+            Volatile.Read(ref hits).Should().BeGreaterThanOrEqualTo(1);
+            ReferenceEquals(ExpressionCompilationCache.GetOrCompile(distinctExprs[0]), delegates[0]).Should().BeFalse();
+
+            // Exact targetCapacity == 10 boundary: Capacity = 11 -> when CachedCount==11, adding #1 (evicted earlier) calls TrimExcess(10, batched: true) -> removes 1 + 10/10 = 2 => CachedCount == 10!
+            ExpressionCompilationCache.Capacity = 11;
+            ExpressionCompilationCache.CachedCount.Should().Be(11); // Equal to cap (<= targetCapacity stays 11!)
+            _ = ExpressionCompilationCache.GetOrCompile(distinctExprs[1]);
+            ExpressionCompilationCache.CachedCount.Should().Be(10);
+
+            // Capacity setter triggers TrimExcess(5, batched: false)
+            ExpressionCompilationCache.Capacity = 5;
+            ExpressionCompilationCache.CachedCount.Should().Be(5);
+            ReferenceEquals(ExpressionCompilationCache.GetOrCompile(distinctExprs[12]), del12).Should().BeTrue();
+
+            // Null guard ParamName == "candidate"
+            Assert.Throws<ArgumentNullException>(() => del12(null!)).ParamName.Should().Be("candidate");
+        }
+        finally
+        {
+            ExpressionCompilationCache.Capacity = prevCap;
+            ExpressionCompilationCache.Clear();
+        }
     }
 }
 

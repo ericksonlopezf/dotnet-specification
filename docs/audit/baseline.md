@@ -109,7 +109,7 @@
 | ID | Audit Finding | Baseline Status | Verified Evidence |
 |---|---|---|---|
 | **BUG-01** | CA1707 and style warnings block CI `-warnaserror` | **CONFIRMED** | 362+ warnings in test projects; `-warnaserror` broke build with `NU1608`, `NU1903`, `CS8769`. |
-| **BUG-02** | `ExpressionCompilationCache` uses `int hash` as key (hash collision risk) | **CONFIRMADO** | `ExpressionCompilationCache.cs` stored `ConcurrentDictionary<int, Delegate>`. |
+| **BUG-02** | `ExpressionCompilationCache` uses `int hash` as key (hash collision risk) | **CONFIRMED** | `ExpressionCompilationCache.cs` stored `ConcurrentDictionary<int, Delegate>`. |
 | **BUG-03** | `QueryPlanCache` is unbounded (potential memory leak) | **CONFIRMED** | `QueryPlanCache.cs` used unbounded `ConcurrentDictionary<CacheKey, QueryModel>`. |
 | **BUG-04** | `SpecificationGenerator` was a non-functional STUB | **CONFIRMED** | `SpecificationGenerator.cs` generated empty class body with placeholder comments. |
 | **BUG-05** | `Level9_Extensions.cs` CS8769 nullability error | **CONFIRMED** | CS8769 error when compiling `Showcase` in Release. |

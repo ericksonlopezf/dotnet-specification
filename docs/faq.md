@@ -15,7 +15,7 @@
 
 ---
 
-### 2. Is this library compatible with Native AOT in .NET 8 and .NET 10?
+### 2. Is this library compatible with Native AOT in .NET 10?
 
 **Yes.** All assemblies are built with `<IsAotCompatible>true</IsAotCompatible>` and verified with `EnableTrimAnalyzer`.
 - In-memory evaluation (`IsSatisfiedBy`) uses an AST node-walking interpreter (`ExpressionInterpreter`) instead of calling `expression.Compile()`.

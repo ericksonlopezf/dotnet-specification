@@ -27,7 +27,7 @@ Fixes # (issue)
 - [ ] `EricksonLopez.Specification.DapperExtensions`
 - [ ] `EricksonLopez.Specification.EntityFrameworkCore`
 - [ ] `EricksonLopez.Specification.MongoDB`
-- [ ] `EricksonLopez.Specification.Result` *(tracked here; not currently included in `publish.yml` publish step)*
+- [ ] `EricksonLopez.Specification.Result`
 - [ ] `EricksonLopez.Specification.Analyzers`
 - [ ] `EricksonLopez.Specification.Generators`
 

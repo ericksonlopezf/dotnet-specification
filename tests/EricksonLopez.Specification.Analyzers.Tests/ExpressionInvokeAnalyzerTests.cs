@@ -11,7 +11,7 @@ namespace EricksonLopez.Specification.Analyzers.Tests;
 public sealed class ExpressionInvokeAnalyzerTests
 {
     [Fact]
-    public void Descriptor_HasCorrectIdAndSeverity()
+    public void Descriptor_Metadata_HasCorrectIdAndSeverity()
     {
         var descriptor = SpecificationDiagnosticDescriptors.ExpressionInvokeDetected;
         descriptor.Id.Should().Be("SPEC003");

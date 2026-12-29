@@ -1,5 +1,4 @@
 // Copyright © Erickson Lopez. MIT License.
-using System;
 using System.Diagnostics;
 using System.Diagnostics.Metrics;
 
@@ -47,33 +46,27 @@ public static class SpecificationDiagnostics
     public static readonly ActivitySource ActivitySource = new(ActivitySourceName, SpecificationVersion.Current);
 
     /// <summary>Gets the counter tracking the number of expression compilation cache hits.</summary>
-    // Stryker disable once all : Telemetry constants and descriptions are trivial
     public static readonly Counter<long> ExpressionCacheHits =
         Meter.CreateCounter<long>(
             "specification.expression.cache.hits",
             description: "Number of expression compilation cache hits.");
 
     /// <summary>Gets the counter tracking the number of expression compilation cache misses.</summary>
-    // Stryker disable once all : Telemetry constants and descriptions are trivial
     public static readonly Counter<long> ExpressionCacheMisses =
         Meter.CreateCounter<long>(
             "specification.expression.cache.misses",
             description: "Number of expression compilation cache misses.");
 
     /// <summary>Gets the counter tracking the number of successful SQL translation operations.</summary>
-    // Stryker disable once all : Telemetry constants and descriptions are trivial
     public static readonly Counter<long> SqlTranslations =
         Meter.CreateCounter<long>(
             "specification.sql.translations",
             description: "Number of successful SQL translation operations.");
 
     /// <summary>Gets the histogram tracking the duration of SQL translation operations in milliseconds.</summary>
-    // Stryker disable once all : Telemetry constants and descriptions are trivial
     public static readonly Histogram<double> SqlTranslationDuration =
         Meter.CreateHistogram<double>(
             "specification.sql.translation.duration",
             unit: "ms",
             description: "Duration of SQL translation operations in milliseconds.");
 }
-
-

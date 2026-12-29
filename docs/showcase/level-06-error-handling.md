@@ -2,46 +2,48 @@
 
 ## Overview
 
-Level 6 covers runtime exceptions, pre-execution validation, and the functional Result Pattern.
+Level 6 covers fail-closed runtime validation, pre-execution inspection, and functional `Result<T>` repository extensions.
 
-## Exception Types
+## Exception Contracts
 
-| Exception | Trigger | Solution |
+| Exception | Trigger | Resolution |
 |---|---|---|
-| ArgumentNullException | QuerySpec.Where(null) | Validate before calling |
-| ArgumentOutOfRangeException | Page(0, n) or Skip(-1) | Use page >= 1, skip >= 0 |
-| ArgumentException | Spec.Between(lower:50, upper:10) | Ensure lower <= upper |
-| NotSupportedException | Translator receives unsupported expression | Rewrite expression |
-| InvalidOperationException | SingleOrDefaultAsync() finds multiple | Narrow criteria or use FirstOrDefaultAsync |
+| `ArgumentNullException` | `QuerySpec.Where(null)` or `IsSatisfiedBy(null)` | Validate inputs at boundary |
+| `ArgumentOutOfRangeException` | `Page(0, n)`, `Skip(-1)`, or integer overflow in `Page` | Ensure `page >= 1` and `skip >= 0` |
+| `ArgumentException` | `Spec.Between(lower: 50, upper: 10)` or `\0` in `TagWith` | Ensure `lower <= upper` and clean strings |
+| `NotSupportedException` | SQL translator receives untranslatable custom method | Rewrite predicate using supported operators |
 
-## Pre-Execution Validation
+## Pre-Execution Inspection
 
-Use QuerySpecExtensions to validate before executing:
-
-`csharp
+```csharp
 if (!spec.HasCriteria())
-    _logger.LogWarning("Unbounded query — no filter criteria.");
+{
+    logger.LogWarning("Query has no filter criteria.");
+}
+
 if (!spec.HasPagination())
-    _logger.LogWarning("Unbounded query — no Take limit.");
-if (spec.HasOrdering() && !spec.HasPagination())
-    _logger.LogWarning("Sorting without pagination can be expensive.");
-`
+{
+    logger.LogWarning("Query has no Take/Page/Cursor limit.");
+}
+```
 
-## Result Pattern
+## Functional `Result<T>` Integration (`EricksonLopez.Specification.Result`)
 
-ReadRepositoryResultExtensions transforms null returns into typed Result<T>:
+`ReadRepositoryResultExtensions` maps repository outcomes to `Result<T>` while propagating cancellation and programming preconditions (`OperationCanceledException`, `ArgumentException`, `ObjectDisposedException`) and sanitizing unexpected infrastructure errors:
 
-`csharp
-var result = await repo.FirstOrDefaultResultAsync(spec);
-if (result.IsFailure)
-    return Error.NotFound; // null → Result.Failure(Error.NotFound)
-`
+```csharp
+var result = await repo.SingleOrDefaultResultAsync(spec, ct);
+// Returns Result.Success(entity), Error.NotFound("{Entity}.NotFound"),
+// Error.Conflict("Database.MultipleMatches"), or sanitized Error.Failure("Database.Error").
+```
 
 Available methods:
-- FirstOrDefaultResultAsync
-- SingleOrDefaultResultAsync
-- ListResultAsync
-- GetByIdResultAsync
+- `FirstOrDefaultResultAsync`
+- `SingleOrDefaultResultAsync`
+- `ListResultAsync` (entity and projected `QuerySpec<T, TResult>`)
+- `GetByIdResultAsync`
+- `CountResultAsync`
+- `AnyResultAsync`
 
 ## Running Example
 

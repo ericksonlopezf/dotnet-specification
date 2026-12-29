@@ -1,3 +1,4 @@
+// Copyright © Erickson Lopez. MIT License.
 /**
  * Automated standards enforcement script for EricksonLopez.Specification (.NET 10).
  * Validates:
@@ -34,7 +35,10 @@ const standardGithubFiles = new Set([
   'CODE_OF_CONDUCT.md',
   'SUPPORT.md',
   'CHANGELOG.md',
-  'PULL_REQUEST_TEMPLATE.md'
+  'PULL_REQUEST_TEMPLATE.md',
+  'AnalyzerReleases.Shipped.md',
+  'AnalyzerReleases.Unshipped.md',
+  'AUDIT.md'
 ]);
 
 function checkMarkdownFilenames(dir) {

@@ -62,7 +62,7 @@ public static class QuerySpecEfCoreExtensions
         this IQueryable<T> source,
         QuerySpec<T> spec,
         bool asNoTracking = false,
-        bool asSplitQuery = false) { ... }
+        bool asSplitQuery = false) { /* ... */ }
 }
 ```
 

@@ -64,7 +64,7 @@ All 5 critical release blockers (P0) and 4 correctness/memory safety defects (P1
 
 - **Pure Domain Predicates**: `Specification<T>` represents purely domain business rules (`Candidate -> Boolean`), synchronous, evaluable in-memory, and composable via `.And()`, `.Or()`, `.Not()`.
 - **Application Query Descriptors**: `QuerySpec<T>` encapsulates use-case queries (filtering, sorting, paging, projection).
-- **DDD Strategic Guidance**: Published [`docs/WHEN-TO-USE-SPECIFICATION.md`](file:///d:/DevData/ericksonlopez.dev/dotnet-specification/docs/WHEN-TO-USE-SPECIFICATION.md) detailing rules for `Specification<T>` vs Value Objects, Aggregate Invariants, Domain Services, and Policies.
+- **DDD Strategic Guidance**: Published [`docs/when-to-use-specification.md`](../when-to-use-specification.md) detailing rules for `Specification<T>` vs Value Objects, Aggregate Invariants, Domain Services, and Policies.
 
 ---
 
@@ -80,7 +80,7 @@ All 5 critical release blockers (P0) and 4 correctness/memory safety defects (P1
 
 - **Dual-Engine Model**: In-memory evaluation defaults to `ExpressionInterpreter` (AOT-safe) with optional opt-in to JIT-compiled delegates via `ToCompiledPredicate()`.
 - **Precise Linker Annotations**: Marked JIT-only methods with `[RequiresDynamicCode]` and reflection closures with `[RequiresUnreferencedCode]`.
-- **AOT Documentation**: Published [`docs/aot.md`](file:///d:/DevData/ericksonlopez.dev/dotnet-specification/docs/aot.md) with an exact node support matrix and trimming guidelines.
+- **AOT Documentation**: Published [`docs/aot.md`](../aot.md) with an exact node support matrix and trimming guidelines.
 
 ---
 
@@ -148,9 +148,9 @@ All 5 critical release blockers (P0) and 4 correctness/memory safety defects (P1
 
 ## 16. Performance
 
-Published in [`docs/benchmarks.md`](file:///d:/DevData/ericksonlopez.dev/dotnet-specification/docs/benchmarks.md) based on real BenchmarkDotNet runs (.NET 10):
+Published in [`docs/benchmarks.md`](../benchmarks.md) based on real BenchmarkDotNet runs (.NET 10):
 - `ExpressionComposer.And`: **93.51 ns** (448 B) — *2× faster than manual AST lambda construction*.
-- `Specification.IsSatisfiedBy` (Interpreted): **44.64 ns** (96 B) — *AOT-safe sub-microsecond validation*.
+- `Specification.IsSatisfiedBy` (Interpreted): **97.80 ns** (96 B) — *AOT-safe sub-microsecond validation*.
 - `QuerySpecTranslator` (Simple): **108.63 ns** (1.11 KB).
 - `QuerySpecTranslator` (Complex): **412.62 ns** (3.13 KB).
 - `QuerySpec.Apply` (LINQ): **1.02×** ratio vs hand-written LINQ.
@@ -187,7 +187,7 @@ All packages include embedded `icon.png`, `README.md`, MIT license, and `.snupkg
 - [`CHANGELOG.md`](../../CHANGELOG.md) — SemVer release notes for v1.0.0.
 - [`docs/aot.md`](../aot.md) — Native AOT node support matrix and trimming guide.
 - [`docs/benchmarks.md`](../benchmarks.md) — Benchmark methodology and measurements.
-- [`docs/adr/`](../adr/README.md) — 28 Architecture Decision Records.
+- [`docs/adr/`](../adr/readme.md) — 28 Architecture Decision Records.
 
 ---
 

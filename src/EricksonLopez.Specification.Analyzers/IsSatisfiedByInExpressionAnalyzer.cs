@@ -1,7 +1,7 @@
 // Copyright © Erickson Lopez. MIT License.
-using System;
 using System.Collections.Immutable;
 using System.Linq;
+using System.Threading;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
@@ -10,15 +10,8 @@ using Microsoft.CodeAnalysis.Diagnostics;
 namespace EricksonLopez.Specification.Analyzers;
 
 /// <summary>
-/// Detects calls to <c>IsSatisfiedBy()</c> inside <c>BuildExpression()</c>
-/// in Specification subclasses (SPEC010).
+/// Detects calls to <c>ISpecification&lt;T&gt;.IsSatisfiedBy</c> inside specification expression trees (SPEC010).
 /// </summary>
-/// <remarks>
-/// <c>IsSatisfiedBy()</c> evaluates expressions by running the interpreter, producing
-/// a closure — not an expression tree node. Calling it inside <c>BuildExpression()</c>
-/// creates an expression tree that cannot be translated to SQL and will throw at runtime
-/// when passed to IQueryable providers.
-/// </remarks>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
 public sealed class IsSatisfiedByInExpressionAnalyzer : DiagnosticAnalyzer
 {
@@ -27,60 +20,103 @@ public sealed class IsSatisfiedByInExpressionAnalyzer : DiagnosticAnalyzer
 
     /// <inheritdoc/>
     public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics =>
-        [SpecificationDiagnosticDescriptors.IsSatisfiedByInsideBuildExpression];
+        ImmutableArray.Create(SpecificationDiagnosticDescriptors.IsSatisfiedByInsideBuildExpression);
 
     /// <inheritdoc/>
     public override void Initialize(AnalysisContext context)
     {
-        // Stryker disable once all : Roslyn analyzer lifecycle configuration
         context.ConfigureGeneratedCodeAnalysis(GeneratedCodeAnalysisFlags.None);
-        // Stryker disable once all : Roslyn analyzer lifecycle configuration
         context.EnableConcurrentExecution();
         context.RegisterSyntaxNodeAction(AnalyzeMethodDeclaration, SyntaxKind.MethodDeclaration);
+        context.RegisterSyntaxNodeAction(AnalyzeInvocation, SyntaxKind.InvocationExpression);
     }
 
     private static void AnalyzeMethodDeclaration(SyntaxNodeAnalysisContext context)
     {
         var methodDecl = (MethodDeclarationSyntax)context.Node;
-
-        // Only process BuildExpression() methods
         if (methodDecl.Identifier.Text != BuildExpressionName)
+        {
             return;
+        }
 
-        var methodSymbol = context.SemanticModel.GetDeclaredSymbol(methodDecl, context.CancellationToken)!;
-
-        // Only process methods on Specification<T> subclasses
-        if (!methodSymbol.ContainingType.InheritsFromSpecification())
+        var methodSymbol = context.SemanticModel.GetDeclaredSymbol(methodDecl, context.CancellationToken);
+        if (methodSymbol is null || !methodSymbol.ContainingType.InheritsFromSpecification())
+        {
             return;
+        }
 
-        // Walk the method body looking for invocations of IsSatisfiedBy(...)
         foreach (var invocationNode in methodDecl.DescendantNodes().OfType<InvocationExpressionSyntax>())
         {
-            // Check if the invocation is a call to a method named IsSatisfiedBy
-            var memberName = invocationNode.Expression switch
+            if (IsSpecificationIsSatisfiedByCall(invocationNode, context.SemanticModel, context.CancellationToken))
             {
-                MemberAccessExpressionSyntax memberAccess => memberAccess.Name.Identifier.Text,
-                IdentifierNameSyntax identifier => identifier.Identifier.Text,
-                _ => null
-            };
-
-            if (memberName != IsSatisfiedByName)
-                continue;
-
-            // Optionally verify via SemanticModel that it's actually the spec's IsSatisfiedBy
-            // For robustness we match by name only (avoids false negatives from unresolved symbols)
-            var diagnostic = Diagnostic.Create(
-                SpecificationDiagnosticDescriptors.IsSatisfiedByInsideBuildExpression,
-                invocationNode.GetLocation(),
-                methodSymbol.ContainingType.Name);
-
-            context.ReportDiagnostic(diagnostic);
-
-            // One diagnostic per method is sufficient
-            return;
+                context.ReportDiagnostic(Diagnostic.Create(
+                    SpecificationDiagnosticDescriptors.IsSatisfiedByInsideBuildExpression,
+                    invocationNode.GetLocation(),
+                    methodSymbol.ContainingType.Name));
+                return;
+            }
         }
     }
 
+    private static void AnalyzeInvocation(SyntaxNodeAnalysisContext context)
+    {
+        var outerInvocation = (InvocationExpressionSyntax)context.Node;
+        if (AnalyzerExtensions.TryGetSpecExpressionInvocationOwner(
+                outerInvocation,
+                context.SemanticModel,
+                context.CancellationToken,
+                out var ownerName,
+                out var lambdas))
+        {
+            foreach (var lambda in lambdas)
+            {
+                foreach (var innerCall in lambda.DescendantNodes().OfType<InvocationExpressionSyntax>())
+                {
+                    if (IsSpecificationIsSatisfiedByCall(innerCall, context.SemanticModel, context.CancellationToken))
+                    {
+                        context.ReportDiagnostic(Diagnostic.Create(
+                            SpecificationDiagnosticDescriptors.IsSatisfiedByInsideBuildExpression,
+                            innerCall.GetLocation(),
+                            ownerName));
+                        return;
+                    }
+                }
+            }
+        }
+    }
 
+    private static bool IsSpecificationIsSatisfiedByCall(
+        InvocationExpressionSyntax invocationNode,
+        SemanticModel semanticModel,
+        CancellationToken cancellationToken)
+    {
+        var memberName = invocationNode.Expression switch
+        {
+            MemberAccessExpressionSyntax memberAccess => memberAccess.Name.Identifier.Text,
+            IdentifierNameSyntax identifier => identifier.Identifier.Text,
+            _ => null
+        };
+
+        if (memberName != IsSatisfiedByName)
+        {
+            return false;
+        }
+
+        var symbolInfo = semanticModel.GetSymbolInfo(invocationNode, cancellationToken);
+        if (symbolInfo.Symbol is IMethodSymbol methodSymbol)
+        {
+            return methodSymbol.ContainingType.ImplementsSpecificationInterface();
+        }
+
+        foreach (var candidate in symbolInfo.CandidateSymbols)
+        {
+            if (candidate is IMethodSymbol candidateMethod &&
+                candidateMethod.ContainingType.ImplementsSpecificationInterface())
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
 }
-

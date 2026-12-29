@@ -1,14 +1,12 @@
-# Level 03: Zero-Allocation & Native AOT Architecture
+# Level 03: Real-World Enterprise Use Cases & Native AOT Safety
 
-## 1. Native AOT & Trimming Compliance
-`EricksonLopez.Specification` avoids runtime IL compilation through compile-time Roslyn source generation and optimized cached delegate evaluators.
+## 1. Native AOT & Trimming Architecture
+`EricksonLopez.Specification` eliminates runtime `Reflection.Emit` crashes under `PublishAot=true`:
+- On JIT runtimes (`RuntimeFeature.IsDynamicCodeCompiled == true`), `Specification<T>.IsSatisfiedBy` dispatches through a bounded LRU structural delegate cache (`ExpressionCompilationCache`).
+- On Native AOT runtimes, `Specification<T>.IsSatisfiedBy` evaluates the AST directly via `ExpressionInterpreter` (supporting nested LINQ sub-lambdas, Kleene three-valued logic, nullable lifting, and value-object operators without `LambdaExpression.Compile()`).
+- For ADO.NET under Native AOT without reflection materializers, `SqlConnectionExtensions` executes `QuerySpec<T>` directly over `DbConnection` using caller-supplied `DbDataReader` delegates.
 
 ---
 
-## 2. Allocation Benchmarks
-
-| Specification Operation | Ardalis.Specification | EricksonLopez.Specification |
-|---|---|---|
-| In-Memory Predicate Evaluation | 64 B / op | **0 B (Direct Delegate)** |
-| Specification Logical AND Chaining | 128 B / op | **0 B (ValueEvaluator)** |
-| Projection Mapping Evaluation | 256 B / op | **0 B (Direct Construct)** |
+## 2. Composable Enterprise Rules
+See [Level3_RealUseCases.cs](../../samples/Showcase/Levels/Level3_RealUseCases.cs) for complete domain rule pipelines combining eligibility checks, multi-field search (`QuerySpec.Search`), inclusive ranges (`Spec.Between`), and diagnostic tags (`TagWith`).

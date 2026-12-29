@@ -3,16 +3,16 @@ using System;
 using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
-using EricksonLopez.Specification;
 using MongoDB.Driver;
 
 namespace EricksonLopez.Specification.MongoDB;
 
 /// <summary>
-/// Provides a specification-driven asynchronous read repository implementation for MongoDB collections.
+/// Provides a specification-driven asynchronous <see cref="IReadRepository{T}"/> implementation for MongoDB collections.
 /// </summary>
 /// <typeparam name="TDocument">The document type.</typeparam>
-public class MongoReadRepository<TDocument>
+public class MongoReadRepository<TDocument> : IReadRepository<TDocument>
+    where TDocument : class
 {
     private readonly IMongoCollection<TDocument> _collection;
 
@@ -20,7 +20,7 @@ public class MongoReadRepository<TDocument>
     /// Initializes a new instance of the <see cref="MongoReadRepository{TDocument}"/> class.
     /// </summary>
     /// <param name="collection">The Mongo collection instance.</param>
-    /// <exception cref="ArgumentNullException"><paramref name="collection"/> is <see langword="null"/></exception>
+    /// <exception cref="ArgumentNullException"><paramref name="collection"/> is <see langword="null"/>.</exception>
     public MongoReadRepository(IMongoCollection<TDocument> collection)
     {
         ArgumentNullException.ThrowIfNull(collection);
@@ -28,44 +28,154 @@ public class MongoReadRepository<TDocument>
     }
 
     /// <summary>
-    /// Retrieves all documents matching the specified query specification.
+    /// Retrieves a document by matching its <c>_id</c> field against <paramref name="id"/>.
     /// </summary>
-    /// <param name="specification">The query specification.</param>
-    /// <param name="cancellationToken">A token to cancel the operation.</param>
-    /// <returns>A list of matching documents.</returns>
-    /// <exception cref="ArgumentNullException"><paramref name="specification"/> is <see langword="null"/></exception>
-    public virtual Task<List<TDocument>> ListAsync(QuerySpec<TDocument> specification, CancellationToken cancellationToken = default)
+    /// <typeparam name="TId">The identifier type.</typeparam>
+    /// <param name="id">The document identifier.</param>
+    /// <param name="cancellationToken">A token to monitor for cancellation requests during the asynchronous operation.</param>
+    /// <returns>
+    /// A task representing the asynchronous operation. The task result contains the matching document, or <see langword="null"/> if not found.
+    /// </returns>
+    /// <exception cref="ArgumentNullException"><paramref name="id"/> is <see langword="null"/>.</exception>
+    /// <exception cref="OperationCanceledException"><paramref name="cancellationToken"/> was canceled.</exception>
+    public virtual async Task<TDocument?> GetByIdAsync<TId>(
+        TId id,
+        CancellationToken cancellationToken = default) where TId : notnull
     {
-        // Stryker disable once Statement : Delegated null validation to MongoSpecificationExtensions.FindAsync
-        ArgumentNullException.ThrowIfNull(specification);
-        return _collection.FindAsync(specification, cancellationToken);
+        ArgumentNullException.ThrowIfNull(id);
+        cancellationToken.ThrowIfCancellationRequested();
+
+        var filter = Builders<TDocument>.Filter.Eq("_id", id);
+        return await _collection.Find(filter)
+            .Limit(1)
+            .FirstOrDefaultAsync(cancellationToken)
+            .ConfigureAwait(false);
     }
 
-    /// <summary>
-    /// Retrieves the first document matching the specified query specification, or default if none match.
-    /// </summary>
-    /// <param name="specification">The query specification.</param>
-    /// <param name="cancellationToken">A token to cancel the operation.</param>
-    /// <returns>The matching document, or <see langword="null"/> if not found.</returns>
-    /// <exception cref="ArgumentNullException"><paramref name="specification"/> is <see langword="null"/></exception>
-    public virtual Task<TDocument?> FirstOrDefaultAsync(QuerySpec<TDocument> specification, CancellationToken cancellationToken = default)
+    /// <inheritdoc/>
+    public virtual async Task<IReadOnlyList<TDocument>> ListAsync(
+        QuerySpec<TDocument> specification,
+        CancellationToken cancellationToken = default)
     {
-        // Stryker disable once Statement : Delegated null validation to MongoSpecificationExtensions.FirstOrDefaultAsync
+        ArgumentNullException.ThrowIfNull(specification);
+        return await _collection.FindAsync(specification, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <inheritdoc/>
+    /// <exception cref="ArgumentNullException"><paramref name="specification"/> is <see langword="null"/>.</exception>
+    /// <exception cref="InvalidOperationException"><paramref name="specification"/> does not define a <see cref="QuerySpec{T, TResult}.Selector"/>.</exception>
+    /// <exception cref="NotSupportedException"><paramref name="specification"/> has <see cref="QuerySpec{T, TResult}.IsDistinct"/> enabled, which is not supported by MongoDB Find pipelines.</exception>
+    public virtual async Task<IReadOnlyList<TResult>> ListAsync<TResult>(
+        QuerySpec<TDocument, TResult> specification,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(specification);
+        if (specification.Selector is null)
+        {
+            throw new InvalidOperationException("Projected QuerySpec<TDocument, TResult>.Selector must not be null.");
+        }
+
+        if (specification.IsDistinct)
+        {
+            throw new NotSupportedException(
+                "Distinct projected queries are not supported by MongoDB Find pipelines. Use IMongoCollection.DistinctAsync or Aggregate instead.");
+        }
+
+        var unprojectedSpec = new QuerySpec<TDocument>
+        {
+            Criteria = specification.Criteria,
+            OrderClauses = specification.OrderClauses,
+            SkipCount = specification.SkipCount,
+            TakeCount = specification.TakeCount,
+            Cursor = specification.Cursor,
+            Tag = specification.Tag
+        };
+
+        var projectedFluent = _collection
+            .Find(unprojectedSpec)
+            .Project(Builders<TDocument>.Projection.Expression(specification.Selector));
+
+        using var cursor = await projectedFluent.ToCursorAsync(cancellationToken).ConfigureAwait(false);
+        return await cursor.ToListAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <inheritdoc/>
+    public virtual Task<TDocument?> FirstOrDefaultAsync(
+        QuerySpec<TDocument> specification,
+        CancellationToken cancellationToken = default)
+    {
         ArgumentNullException.ThrowIfNull(specification);
         return _collection.FirstOrDefaultAsync(specification, cancellationToken);
     }
 
+    /// <inheritdoc/>
+    public virtual async Task<TDocument?> SingleOrDefaultAsync(
+        QuerySpec<TDocument> specification,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(specification);
+
+        var limitedSpec = specification.TakeCount.HasValue && specification.TakeCount.Value <= 2
+            ? specification
+            : specification.Take(2);
+
+        var matches = await _collection.FindAsync(limitedSpec, cancellationToken).ConfigureAwait(false);
+        return matches.Count switch
+        {
+            0 => null,
+            1 => matches[0],
+            _ => throw new InvalidOperationException("Sequence contains more than one matching element.")
+        };
+    }
+
+    /// <inheritdoc/>
+    public virtual async Task<int> CountAsync(
+        QuerySpec<TDocument> specification,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(specification);
+        var count = await _collection.CountDocumentsAsync(specification, cancellationToken).ConfigureAwait(false);
+        return checked((int)count);
+    }
+
     /// <summary>
-    /// Calculates the number of documents matching the specified query specification.
+    /// Calculates the 64-bit number of documents matching the specified query specification.
     /// </summary>
     /// <param name="specification">The query specification.</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
-    /// <returns>The count of matching documents.</returns>
-    /// <exception cref="ArgumentNullException"><paramref name="specification"/> is <see langword="null"/></exception>
-    public virtual Task<long> CountAsync(QuerySpec<TDocument> specification, CancellationToken cancellationToken = default)
+    /// <returns>The 64-bit count of matching documents.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="specification"/> is <see langword="null"/>.</exception>
+    public virtual Task<long> LongCountAsync(
+        QuerySpec<TDocument> specification,
+        CancellationToken cancellationToken = default)
     {
-        // Stryker disable once Statement : Delegated null validation to MongoSpecificationExtensions.CountDocumentsAsync
         ArgumentNullException.ThrowIfNull(specification);
         return _collection.CountDocumentsAsync(specification, cancellationToken);
+    }
+
+    /// <inheritdoc/>
+    /// <exception cref="ArgumentNullException"><paramref name="specification"/> is <see langword="null"/>.</exception>
+    /// <exception cref="NotSupportedException"><paramref name="specification"/> has <see cref="QuerySpec{T}.IsDistinct"/> enabled, which is not supported by MongoDB <c>CountDocumentsAsync</c>.</exception>
+    public virtual async Task<bool> AnyAsync(
+        QuerySpec<TDocument> specification,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(specification);
+
+        if (specification.IsDistinct)
+        {
+            throw new NotSupportedException(
+                "Distinct existence checks are not supported by MongoDB CountDocumentsAsync.");
+        }
+
+        var filter = MongoSpecificationEvaluator.GetCriteriaOnlyFilter(specification);
+        var options = new CountOptions
+        {
+            Limit = 1,
+            Comment = string.IsNullOrWhiteSpace(specification.Tag) ? null : specification.Tag
+        };
+
+        var count = await _collection.CountDocumentsAsync(filter, options, cancellationToken).ConfigureAwait(false);
+        return count > 0;
     }
 }

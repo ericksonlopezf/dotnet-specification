@@ -16,7 +16,7 @@ namespace EricksonLopez.Specification.Analyzers.Tests;
 public sealed class SpecificationSealedCodeFixProviderTests
 {
     [Fact]
-    public async Task CodeFix_AddsSealedModifier()
+    public async Task CodeFix_UnsealedSpecification_AddsSealedModifier()
     {
         var testCode = """
             using EricksonLopez.Specification;
@@ -55,6 +55,45 @@ public sealed class SpecificationSealedCodeFixProviderTests
     }
 
     [Fact]
+    public async Task CodeFix_PartialClass_PlacesSealedBeforePartial()
+    {
+        var testCode = """
+            using EricksonLopez.Specification;
+
+            public partial class {|#0:MyPartialSpec|} : Specification<string>
+            {
+                public override System.Linq.Expressions.Expression<System.Func<string, bool>> BuildExpression() => x => true;
+            }
+            """;
+
+        var fixedCode = """
+            using EricksonLopez.Specification;
+
+            public sealed partial class MyPartialSpec : Specification<string>
+            {
+                public override System.Linq.Expressions.Expression<System.Func<string, bool>> BuildExpression() => x => true;
+            }
+            """;
+
+        var test = new CSharpCodeFixTest<SpecificationSealedAnalyzer, SpecificationSealedCodeFixProvider, DefaultVerifier>
+        {
+            TestCode = testCode,
+            FixedCode = fixedCode,
+            CompilerDiagnostics = CompilerDiagnostics.Errors
+        };
+
+        test.TestState.Sources.Add(AnalyzerTestHelper.SpecificationBaseMock);
+        test.FixedState.Sources.Add(AnalyzerTestHelper.SpecificationBaseMock);
+
+        test.ExpectedDiagnostics.Add(
+            new DiagnosticResult("SPEC001", DiagnosticSeverity.Warning)
+                .WithLocation(0)
+                .WithArguments("MyPartialSpec"));
+
+        await test.RunAsync();
+    }
+
+    [Fact]
     public void FixAllProvider_And_FixableDiagnosticIds_AreCorrect()
     {
         var provider = new SpecificationSealedCodeFixProvider();
@@ -63,7 +102,7 @@ public sealed class SpecificationSealedCodeFixProviderTests
     }
 
     [Fact]
-    public async Task RegisterCodeFixesAsync_RegistersExpectedCodeAction()
+    public async Task RegisterCodeFixesAsync_UnsealedSpecification_RegistersExpectedCodeAction()
     {
         var workspace = new AdhocWorkspace();
         var project = workspace.AddProject("TestProj", LanguageNames.CSharp);

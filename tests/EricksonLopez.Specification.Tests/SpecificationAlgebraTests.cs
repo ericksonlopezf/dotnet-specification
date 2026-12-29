@@ -27,9 +27,7 @@ namespace EricksonLopez.Specification.Tests;
 /// </remarks>
 public sealed class SpecificationAlgebraTests
 {
-    // ──────────────────────────────────────────────────────────────────────────
     // Property-based: Identity laws (FsCheck — arbitrary inputs)
-    // ──────────────────────────────────────────────────────────────────────────
 
     /// <summary>A AND TRUE = A for any customer.</summary>
     [Property(Arbitrary = [typeof(CustomerArbitraryFactory)], MaxTest = 200)]
@@ -49,9 +47,7 @@ public sealed class SpecificationAlgebraTests
         return spec.IsSatisfiedBy(customer) == composite.IsSatisfiedBy(customer);
     }
 
-    // ──────────────────────────────────────────────────────────────────────────
     // Property-based: Annihilator laws (FsCheck — arbitrary inputs)
-    // ──────────────────────────────────────────────────────────────────────────
 
     /// <summary>A AND FALSE = FALSE for any customer.</summary>
     [Property(Arbitrary = [typeof(CustomerArbitraryFactory)], MaxTest = 200)]
@@ -69,9 +65,7 @@ public sealed class SpecificationAlgebraTests
         return spec.IsSatisfiedBy(customer);
     }
 
-    // ──────────────────────────────────────────────────────────────────────────
     // Property-based: Double negation (FsCheck — arbitrary inputs)
-    // ──────────────────────────────────────────────────────────────────────────
 
     /// <summary>NOT(NOT(A)) = A for any customer.</summary>
     [Property(Arbitrary = [typeof(CustomerArbitraryFactory)], MaxTest = 200)]
@@ -82,9 +76,7 @@ public sealed class SpecificationAlgebraTests
         return spec.IsSatisfiedBy(customer) == doubleNegated.IsSatisfiedBy(customer);
     }
 
-    // ──────────────────────────────────────────────────────────────────────────
     // Property-based: Commutativity (FsCheck — arbitrary inputs)
-    // ──────────────────────────────────────────────────────────────────────────
 
     /// <summary>A AND B = B AND A for any customer.</summary>
     [Property(Arbitrary = [typeof(CustomerArbitraryFactory)], MaxTest = 200)]
@@ -104,9 +96,7 @@ public sealed class SpecificationAlgebraTests
         return specA.Or(specB).IsSatisfiedBy(customer) == specB.Or(specA).IsSatisfiedBy(customer);
     }
 
-    // ──────────────────────────────────────────────────────────────────────────
     // Property-based: De Morgan's laws (FsCheck — arbitrary inputs)
-    // ──────────────────────────────────────────────────────────────────────────
 
     /// <summary>NOT(A AND B) ≡ NOT(A) OR NOT(B) for any customer.</summary>
     [Property(Arbitrary = [typeof(CustomerArbitraryFactory)], MaxTest = 200)]
@@ -130,9 +120,7 @@ public sealed class SpecificationAlgebraTests
         return lhs == rhs;
     }
 
-    // ──────────────────────────────────────────────────────────────────────────
     // Deterministic regression: Identity laws
-    // ──────────────────────────────────────────────────────────────────────────
 
     [Fact]
     public void AndIdentity_AAndTrue_EquivalentToA()
@@ -168,9 +156,7 @@ public sealed class SpecificationAlgebraTests
         }
     }
 
-    // ──────────────────────────────────────────────────────────────────────────
     // Deterministic regression: Annihilator laws
-    // ──────────────────────────────────────────────────────────────────────────
 
     [Fact]
     public void AndAnnihilator_AAndFalse_AlwaysFalse()
@@ -198,9 +184,7 @@ public sealed class SpecificationAlgebraTests
         }
     }
 
-    // ──────────────────────────────────────────────────────────────────────────
     // Deterministic regression: Double negation
-    // ──────────────────────────────────────────────────────────────────────────
 
     [Fact]
     public void DoubleNegation_NotNotA_EquivalentToA()
@@ -217,9 +201,7 @@ public sealed class SpecificationAlgebraTests
         }
     }
 
-    // ──────────────────────────────────────────────────────────────────────────
     // Deterministic regression: Commutativity
-    // ──────────────────────────────────────────────────────────────────────────
 
     [Fact]
     public void AndCommutativity_AAndB_EqualsBAnd()
@@ -257,9 +239,7 @@ public sealed class SpecificationAlgebraTests
         }
     }
 
-    // ──────────────────────────────────────────────────────────────────────────
     // Deterministic regression: De Morgan's laws
-    // ──────────────────────────────────────────────────────────────────────────
 
     [Fact]
     public void DeMorganFirst_NotAAndB_EqualsNotAOrNotB()
@@ -299,12 +279,10 @@ public sealed class SpecificationAlgebraTests
         }
     }
 
-    // ──────────────────────────────────────────────────────────────────────────
     // Error handling
-    // ──────────────────────────────────────────────────────────────────────────
 
     [Fact]
-    public void InvalidCompositionKind_ThrowsException()
+    public void InvalidCompositionKind_UndefinedEnumValue_ThrowsException()
     {
         var spec = new CompositeSpecification<Customer>(
             new ActiveCustomerSpecification(),
@@ -340,9 +318,7 @@ public sealed class SpecificationAlgebraTests
             "False OR activeSpec should simplify directly to the activeSpec member expression without OrElse node");
     }
 
-    // ──────────────────────────────────────────────────────────────────────────
     // Helper
-    // ──────────────────────────────────────────────────────────────────────────
 
     private static Customer[] CreateTestCustomers() =>
     [

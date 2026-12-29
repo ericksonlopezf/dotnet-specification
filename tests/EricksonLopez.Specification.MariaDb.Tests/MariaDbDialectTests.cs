@@ -13,7 +13,7 @@ public sealed class MariaDbDialectTests
     private readonly MariaDbDialect _dialect = MariaDbDialect.Default;
 
     [Fact]
-    public void DialectProperties_ReturnExpectedValues()
+    public void DialectProperties_DefaultInstance_ReturnExpectedValues()
     {
         _dialect.DialectName.Should().Be("MariaDB");
         _dialect.ParameterPrefix.Should().Be("@");
@@ -23,7 +23,7 @@ public sealed class MariaDbDialectTests
     [InlineData("customers", "`customers`")]
     [InlineData("order_items", "`order_items`")]
     [InlineData("table`name", "`table``name`")]
-    public void QuoteIdentifier_QuotesWithBackticks(string input, string expected)
+    public void QuoteIdentifier_ValidIdentifier_QuotesWithBackticks(string input, string expected)
     {
         _dialect.QuoteIdentifier(input).Should().Be(expected);
     }
@@ -244,7 +244,7 @@ public sealed class MariaDbDialectTests
     }
 
     [Fact]
-    public void Render_ComplexTreeWithAndOrNot()
+    public void Render_ComplexTreeWithAndOrNot_GeneratesExpectedSql()
     {
         var left = new BinaryPredicateNode("is_active", SqlBinaryOperator.Equal, "p1");
         var right = new BinaryPredicateNode("is_vip", SqlBinaryOperator.Equal, "p2");
@@ -464,16 +464,17 @@ public sealed class MariaDbDialectTests
     }
 
     [Fact]
-    public void Render_RawPredicateNode_RendersDirectSql()
+    public void RawPredicateNode_IsDeleted_AndColumnComparisonRendersQuotedIdentifiers()
     {
+        typeof(SqlPredicateNode).Assembly.GetType("EricksonLopez.Specification.Sql.RawPredicateNode").Should().BeNull();
         var model = new QueryModel
         {
             TableName = "products",
-            Filters = [new RawPredicateNode("EXISTS (SELECT 1 FROM Other)")]
+            Filters = [new ColumnComparisonPredicateNode("price", SqlBinaryOperator.GreaterThan, "cost")]
         };
 
         var query = _dialect.Render(model);
-        query.Sql.Should().Be("SELECT * FROM `products` WHERE EXISTS (SELECT 1 FROM Other)");
+        query.Sql.Should().Be("SELECT * FROM `products` WHERE `price` > `cost`");
     }
 
     [Fact]
@@ -527,6 +528,50 @@ public sealed class MariaDbDialectTests
         var act = () => _dialect.Render(model);
         act.Should().Throw<NotSupportedException>()
             .WithMessage("*Operator '999' is not supported by MariaDB dialect.*");
+    }
+
+    [Fact]
+    public void Render_LikeWithEscapeWildcards_AppendsMariaDbEscapeClause()
+    {
+        var model = new QueryModel
+        {
+            TableName = "T",
+            Filters = [new BinaryPredicateNode("Col", SqlBinaryOperator.Like, "p1") { EscapeWildcards = true }],
+            Parameters = [new SqlParameter("p1", "%a\\_b%")]
+        };
+
+        var query = _dialect.Render(model);
+
+        query.Sql.Should().Be("SELECT * FROM `T` WHERE `Col` LIKE @p1 ESCAPE '\\\\'");
+    }
+
+    [Fact]
+    public void QuoteIdentifier_WithNullByte_ThrowsArgumentException()
+    {
+        var act = () => _dialect.QuoteIdentifier("bad\0col");
+
+        act.Should().Throw<ArgumentException>();
+    }
+
+    [Fact]
+    public void ProtectedOverrides_NullAndNulGuards_EnforceContracts()
+    {
+        const System.Reflection.BindingFlags flags = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+        var renderPagination = typeof(MariaDbDialect).GetMethod("RenderPagination", flags)!;
+        var renderFt = typeof(MariaDbDialect).GetMethod("RenderFullTextPredicate", flags)!;
+
+        var sb = new System.Text.StringBuilder();
+        var model = new QueryModel { TableName = "T" };
+        var parameters = new Dictionary<string, object?>();
+        var validFt = new FullTextPredicateNode("col", "p1");
+
+        ((Action)(() => renderPagination.Invoke(_dialect, [null, model, parameters]))).Should().Throw<System.Reflection.TargetInvocationException>().WithInnerException<ArgumentNullException>();
+        ((Action)(() => renderPagination.Invoke(_dialect, [sb, null, parameters]))).Should().Throw<System.Reflection.TargetInvocationException>().WithInnerException<ArgumentNullException>();
+        ((Action)(() => renderPagination.Invoke(_dialect, [sb, model, null]))).Should().Throw<System.Reflection.TargetInvocationException>().WithInnerException<ArgumentNullException>();
+
+        ((Action)(() => renderFt.Invoke(_dialect, [null, validFt]))).Should().Throw<System.Reflection.TargetInvocationException>().WithInnerException<ArgumentNullException>();
+        ((Action)(() => renderFt.Invoke(_dialect, [sb, null]))).Should().Throw<System.Reflection.TargetInvocationException>().WithInnerException<ArgumentNullException>();
+        ((Action)(() => renderFt.Invoke(_dialect, [sb, new FullTextPredicateNode("bad\0col", "p1")]))).Should().Throw<System.Reflection.TargetInvocationException>().WithInnerException<ArgumentException>();
     }
 
     private sealed record CustomUnknownSqlPredicateNode : SqlPredicateNode;

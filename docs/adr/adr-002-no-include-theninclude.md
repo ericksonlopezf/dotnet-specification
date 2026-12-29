@@ -44,21 +44,24 @@ During the audit it was evaluated whether EricksonLopez should support this feat
 ## Documented Alternative
 
 ```csharp
+// In the EF Core repository (infrastructure layer):
+public sealed class CustomerEfRepository(AppDbContext dbContext)
+{
+    public async Task<IReadOnlyList<Customer>> ListAsync(QuerySpec<Customer> spec, CancellationToken ct)
+    {
+        return await dbContext.Customers
+            .Include(c => c.Orders)              // Includes go here
+                .ThenInclude(o => o.Items)
+            .Apply(spec)                         // Spec is applied here
+            .ToListAsync(ct);
+    }
+}
+
 // In the domain specification (domain layer):
 public sealed class ActiveCustomer : Specification<Customer>
 {
     protected override Expression<Func<Customer, bool>> BuildExpression()
         => c => c.IsActive;
     // No Include here — this is a domain rule, not an EF Core query
-}
-
-// In the EF Core repository (infrastructure layer):
-public async Task<IReadOnlyList<Customer>> ListAsync(QuerySpec<Customer> spec, CancellationToken ct)
-{
-    return await _dbContext.Customers
-        .Include(c => c.Orders)              // Includes go here
-            .ThenInclude(o => o.Items)
-        .Apply(spec)                         // Spec is applied here
-        .ToListAsync(ct);
 }
 ```

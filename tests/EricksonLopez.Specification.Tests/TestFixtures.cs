@@ -4,9 +4,7 @@ using System.Linq;
 
 namespace EricksonLopez.Specification.Tests;
 
-// ─────────────────────────────────────────────────────────
 // Test domain model
-// ─────────────────────────────────────────────────────────
 
 /// <summary>Test entity representing a customer.</summary>
 public sealed class Customer
@@ -28,9 +26,7 @@ public sealed class Order
     public DateTime CreatedAt { get; init; }
 }
 
-// ─────────────────────────────────────────────────────────
 // Concrete specifications for testing
-// ─────────────────────────────────────────────────────────
 
 /// <summary>Specification: customer must be active.</summary>
 public sealed class ActiveCustomerSpecification : Specification<Customer>

@@ -22,6 +22,7 @@
       "cleartext",
       "progress"
     ],
+    "coverage-analysis": "off",
     "concurrency": 2
   }
 }

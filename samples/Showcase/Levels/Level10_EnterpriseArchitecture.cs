@@ -10,10 +10,8 @@ using Microsoft.Extensions.Logging;
 
 namespace EricksonLopez.Specification.Showcase.Levels;
 
-// ─────────────────────────────────────────────────────────────────────────────
 // DOMAIN / APPLICATION LAYER
 // Contracts defined in the domain core — without infrastructure dependencies.
-// ─────────────────────────────────────────────────────────────────────────────
 
 /// <summary>
 /// Level 10 — Enterprise Architecture.
@@ -28,7 +26,10 @@ public sealed class Level10_EnterpriseArchitecture : ILevel
     private readonly ILogger<Level10_EnterpriseArchitecture> _logger;
 
     /// <inheritdoc/>
-    public string Name => "Level 10 — Enterprise Architecture";
+    public int LevelNumber => 10;
+
+    /// <inheritdoc/>
+    public string Title => "Level 10 — Enterprise Reference Architecture";
 
     /// <inheritdoc/>
     public string Description => "Clean Architecture + CQRS + DDD. Complete IReadRepository<T> API with enterprise projections.";
@@ -36,25 +37,21 @@ public sealed class Level10_EnterpriseArchitecture : ILevel
     /// <summary>
     /// Initializes a new instance of the level.
     /// </summary>
-    /// <param name="logger">The logger used for output.</param>
+    /// <param name="logger">The logger for diagnostic output.</param>
     public Level10_EnterpriseArchitecture(ILogger<Level10_EnterpriseArchitecture> logger)
     {
         _logger = logger;
     }
 
     /// <inheritdoc/>
-    public async Task ExecuteAsync()
+    public async Task RunAsync()
     {
-        _logger.LogInformation("--- {Name} ---", Name);
+        _logger.LogInformation("--- {Title} ---", Title);
 
-        // ─────────────────────────────────────────────────────────────────
         // Infrastructure: Application Handler only depends on IReadRepository<T>
-        // ─────────────────────────────────────────────────────────────────
         IReadRepository<Customer> repo = new MockCustomerRepository();
 
-        // ─────────────────────────────────────────────────────────────────
         // 1. IReadRepository<T>.ListAsync — complete query
-        // ─────────────────────────────────────────────────────────────────
         var listSpec = QuerySpec<Customer>.Empty
             .Where(c => c.IsActive)
             .Where(c => c.TotalPurchases > 10)
@@ -70,9 +67,7 @@ public sealed class Level10_EnterpriseArchitecture : ILevel
         foreach (var c in customers)
             _logger.LogInformation("  - {Name}: {Purchases} purchases", c.Name, c.TotalPurchases);
 
-        // ─────────────────────────────────────────────────────────────────
         // 2. IReadRepository<T>.FirstOrDefaultAsync — get first
-        // ─────────────────────────────────────────────────────────────────
         var firstSpec = QuerySpec<Customer>.Empty
             .Where(c => c.IsActive)
             .OrderByDescending(c => c.CreditLimit)
@@ -83,39 +78,29 @@ public sealed class Level10_EnterpriseArchitecture : ILevel
             firstCustomer?.Name ?? "N/A",
             firstCustomer?.CreditLimit);
 
-        // ─────────────────────────────────────────────────────────────────
         // 3. IReadRepository<T>.SingleOrDefaultAsync — get single or default
-        // ─────────────────────────────────────────────────────────────────
         var aliceSpec = QuerySpec<Customer>.Empty
             .Where(c => c.Name == "Alice");
 
         var alice = await repo.SingleOrDefaultAsync(aliceSpec);
         _logger.LogInformation("[SingleOrDefaultAsync] Alice found: {Found}", alice is not null);
 
-        // ─────────────────────────────────────────────────────────────────
         // 4. IReadRepository<T>.GetByIdAsync — get by identifier
-        // ─────────────────────────────────────────────────────────────────
         var targetId = alice?.Id ?? Guid.Empty;
         var customerById = await repo.GetByIdAsync(targetId);
         _logger.LogInformation("[GetByIdAsync] Customer by Id={Id}: {Name}", targetId, customerById?.Name ?? "N/A");
 
-        // ─────────────────────────────────────────────────────────────────
         // 5. IReadRepository<T>.CountAsync — count records
-        // ─────────────────────────────────────────────────────────────────
         var countSpec = QuerySpec<Customer>.Empty.Where(c => c.IsActive);
         int count = await repo.CountAsync(countSpec);
         _logger.LogInformation("[CountAsync] Active customers: {N}", count);
 
-        // ─────────────────────────────────────────────────────────────────
         // 6. IReadRepository<T>.AnyAsync — verify existence
-        // ─────────────────────────────────────────────────────────────────
         var inactiveSpec = QuerySpec<Customer>.Empty.Where(c => !c.IsActive);
         bool hasInactive = await repo.AnyAsync(inactiveSpec);
         _logger.LogInformation("[AnyAsync] Inactive customers exist? {R}", hasInactive);
 
-        // ─────────────────────────────────────────────────────────────────
         // 7. IReadRepository<T>.ListAsync<TResult> — typed projection
-        // ─────────────────────────────────────────────────────────────────
         var projectedSpec = new QuerySpec<Customer, CustomerSummary>()
             .Where(c => c.IsActive)
             .OrderByDescending(c => c.TotalPurchases)
@@ -126,9 +111,7 @@ public sealed class Level10_EnterpriseArchitecture : ILevel
         foreach (var s in summaries)
             _logger.LogInformation("  - {Name}: {Purchases} purchases", s.Name, s.TotalPurchases);
 
-        // ─────────────────────────────────────────────────────────────────
         // 8. Clean Architecture Pattern
-        // ─────────────────────────────────────────────────────────────────
         _logger.LogInformation("""
 
     ┌─── CLEAN ARCHITECTURE ────────────────────────────────────────────────┐
@@ -158,28 +141,20 @@ public sealed class Level10_EnterpriseArchitecture : ILevel
     └────────────────────────────────────────────────────────────────────────┘
     """);
 
-        // ─────────────────────────────────────────────────────────────────
         // 9. DI Registration
-        // ─────────────────────────────────────────────────────────────────
         _logger.LogInformation("[DI] Specification<T>: register as Singleton (immutable, thread-safe).");
         _logger.LogInformation("[DI] AddSpecificationEntityFramework: registers EF Core repositories automatically.");
         _logger.LogInformation("[DI] IReadRepository<T>: register as Scoped (matches DbContext lifetime).");
 
-        // ─────────────────────────────────────────────────────────────────
         // 10. ISpecificationEvaluator — EF Core pipeline abstraction
-        // ─────────────────────────────────────────────────────────────────
         ISpecificationEvaluator evaluator = EfSpecificationEvaluator.Default;
         _logger.LogInformation("[ISpecificationEvaluator] Type: {T}", evaluator.GetType().Name);
 
-        // ─────────────────────────────────────────────────────────────────
         // 11. QuerySpecEfCoreExtensions.Apply(asSplitQuery, ignoreAutoIncludes)
-        // ─────────────────────────────────────────────────────────────────
         _logger.LogInformation("[QuerySpecEfCoreExtensions.Apply] asSplitQuery, ignoreAutoIncludes available.");
         _logger.LogInformation("[QuerySpecEfCoreExtensions.Apply<T,TResult>] Projected version available.");
 
-        // ─────────────────────────────────────────────────────────────────
         // 12. EfReadRepository variants
-        // ─────────────────────────────────────────────────────────────────
         _logger.LogInformation("[EfReadRepository<T>] Single DbContext repository.");
         _logger.LogInformation("[EfReadRepository<TDbContext,TEntity>] Two-parameter repository for multiple contexts.");
     }

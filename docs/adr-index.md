@@ -1,7 +1,7 @@
 # ARCHITECTURE DECISION RECORDS (ADR) INDEX — EricksonLopez.Specification
 
-> **Total Records**: 28 ADRs (adr-001 through adr-028)  
-> **Status**: All Accepted  
+> **Total Records**: 29 ADRs (`adr-001` through `adr-028` + `reject-003`)  
+> **Status**: Accepted / Permanently Rejected Invariants  
 > **Location**: `docs/adr/`
 
 ---
@@ -18,7 +18,7 @@
 | [**adr-018**](adr/adr-018-remove-asnotracking-splitquery-from-queryspec.md) | Remove AsNoTracking/SplitQuery from QuerySpec | Removed ORM-specific tracking flags from Application contracts. | Clean Architecture, Provider Independence |
 | [**adr-019**](adr/adr-019-expression-compilation-cache-key-strategy.md) | Compilation Cache Key Strategy | Use `ExpressionEqualityComparer` (deep structural equality) instead of expression hash codes. | Correctness, Collision Prevention |
 | [**adr-020**](adr/adr-020-source-generator-strategy.md) | Source Generator Strategy | Exclude stub generator from v1.0 NuGet release; redesign for v2.0 for AOT column resolvers. | Honesty, Quality, Release Hygiene |
-| [**adr-021**](adr/adr-021-querypancache-lru-bounded.md) | QueryPlanCache Bounded LRU Strategy | QueryPlanCache must be bounded to 512 entries with LRU eviction to prevent memory leaks. | Memory Safety, High Throughput |
+| [**adr-021**](adr/adr-021-queryplancache-lru-bounded.md) | QueryPlanCache Bounded LRU Strategy | QueryPlanCache must be bounded to 512 entries with LRU eviction to prevent memory leaks. | Memory Safety, High Throughput |
 | [**adr-022**](adr/adr-022-spec-all-any-combinators.md) | Spec.All / Spec.Any Static Combinators | Implement `Spec.All<T>()` and `Spec.Any<T>()` factory methods delegating to span-based composition. | Ergonomics, DX, Low Allocation |
 | [**adr-023**](adr/adr-023-ispecification-in-abstractions.md) | ISpecification Placement in Abstractions vs Core | Place `ISpecification<T>` and `QuerySpec<T>` in Abstractions package for zero-dependency domain models. | Clean Architecture, Micro-packaging, AOT |
 | [**adr-024**](adr/adr-024-convertkeyselector-boxing-strategy.md) | ConvertKeySelector Boxing Strategy | Box key selectors via `Expression.Convert(body, typeof(object))` inside `OrderClause<T>` and unwrap in translators. | API Ergonomics, Type Safety, Simplicity |
@@ -45,3 +45,4 @@
 | [**adr-015**](adr/adr-015-no-groupby-aggregation-selectmany.md) | No GroupBy / Aggregation / SelectMany | `GroupBy`, `Sum`, `SelectMany` in specs | Aggregation is an analytical query concern, not a domain filtering specification. |
 | [**adr-016**](adr/adr-016-no-auto-generated-buildexpression.md) | No Auto-generated `BuildExpression` | Spec-from-attributes generator | Overengineering; manual `BuildExpression` is explicit, readable, and refactor-friendly. |
 | [**adr-017**](adr/adr-017-no-async-specifications.md) | No Async Specifications | `Task<bool> IsSatisfiedByAsync()` | Specifications express conditions over data; they must not become I/O execution pipelines. |
+| [**reject-003**](adr/reject-003-ef-core-tight-coupling-in-specification.md) | Reject EF Core / `IQueryable` Tight Coupling | `IQueryable<T>` wrappers in `Abstractions` | Preserves vendor-neutral Clean Architecture contracts and polyglot persistence. |

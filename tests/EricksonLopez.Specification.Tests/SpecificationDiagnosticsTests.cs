@@ -17,7 +17,7 @@ namespace EricksonLopez.Specification.Tests;
 public sealed class SpecificationDiagnosticsTests
 {
     [Fact]
-    public void SpecificationDiagnostics_AreInitialized()
+    public void SpecificationDiagnostics_StaticFields_AreInitialized()
     {
         SpecificationDiagnostics.ActivitySource.Should().NotBeNull();
         SpecificationDiagnostics.Meter.Should().NotBeNull();
@@ -30,7 +30,7 @@ public sealed class SpecificationDiagnosticsTests
     }
 
     [Fact]
-    public void MeterListener_RecordsSpecificationCreatedAndComposedCounters()
+    public void MeterListener_SpecificationOperations_RecordsSpecificationCreatedAndComposedCounters()
     {
         long createdCount = 0;
         long composedCount = 0;
@@ -63,7 +63,7 @@ public sealed class SpecificationDiagnosticsTests
     }
 
     [Fact]
-    public void MeterListener_RecordsExpressionCacheMissesAndHits()
+    public void MeterListener_RepeatedEvaluations_RecordsExpressionCacheMissesAndHits()
     {
         long cacheHits = 0;
         long cacheMisses = 0;
@@ -96,7 +96,7 @@ public sealed class SpecificationDiagnosticsTests
     }
 
     [Fact]
-    public void ActivityListener_RecordsActivityWhenSampled()
+    public void ActivityListener_EnabledSource_RecordsActivityWhenSampled()
     {
         var activityStarted = false;
 

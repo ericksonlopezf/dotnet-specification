@@ -2,37 +2,28 @@
 name: Mutation Testing (Stryker)
 
 # ─── Purpose ─────────────────────────────────────────────────────────────────
-# Runs Stryker.NET mutation testing across all EricksonLopez.Specification packages:
-#   • Core Library (EricksonLopez.Specification)
-#   • Abstractions (EricksonLopez.Specification.Abstractions)
-#   • Analyzers (EricksonLopez.Specification.Analyzers)
-#   • Dapper (EricksonLopez.Specification.Dapper)
-#   • DapperExtensions (EricksonLopez.Specification.DapperExtensions)
-#   • EntityFrameworkCore (EricksonLopez.Specification.EntityFrameworkCore)
-#   • Generators (EricksonLopez.Specification.Generators)
-#   • Linq (EricksonLopez.Specification.Linq)
-#   • MariaDb (EricksonLopez.Specification.MariaDb)
-#   • MongoDB (EricksonLopez.Specification.MongoDB)
-#   • MsSql (EricksonLopez.Specification.MsSql)
-#   • MySql (EricksonLopez.Specification.MySql)
-#   • Oracle (EricksonLopez.Specification.Oracle)
-#   • PostgreSql (EricksonLopez.Specification.PostgreSql)
-#   • Sql (EricksonLopez.Specification.Sql)
-#   • Sqlite (EricksonLopez.Specification.Sqlite)
-#   • Result (EricksonLopez.Specification.Result)
+# Runs Stryker.NET mutation testing across all 17 EricksonLopez.Specification packages:
+#   • Core (stryker-config.json)
+#   • Abstractions (stryker-abstractions-config.json)
+#   • Analyzers (stryker-analyzers-config.json)
+#   • Dapper (stryker-dapper-config.json)
+#   • DapperExtensions (stryker-dapperextensions-config.json)
+#   • EntityFrameworkCore (stryker-efcore-config.json)
+#   • Generators (stryker-generators-config.json)
+#   • Linq (stryker-linq-config.json)
+#   • MariaDb (stryker-mariadb-config.json)
+#   • MongoDB (stryker-mongodb-config.json)
+#   • MsSql (stryker-mssql-config.json)
+#   • MySql (stryker-mysql-config.json)
+#   • Oracle (stryker-oracle-config.json)
+#   • PostgreSql (stryker-postgresql-config.json)
+#   • Result (stryker-result-config.json)
+#   • Sql (stryker-sql-config.json)
+#   • Sqlite (stryker-sqlite-config.json)
 #
 # Execution Architecture:
-#   • Pull Requests & Push: Stryker is DECOUPLED and does NOT run on PRs or push (to avoid blocking fast CI cycle times).
-#   • Release Gate: Acts as a release quality gate, verified during publish (max 7-day freshness, zero code drift).
-#   • Schedule: Weekly scheduled execution (Monday 04:00 UTC) to catch regressions early.
-#   • Manual (workflow_dispatch): Interactive execution with mutation level selection (Basic, Standard, Advanced).
-#   • Callable (workflow_call): Reusable invocation from release orchestration workflows.
-#
-# Threshold policy (single source of truth defined in stryker-*.json):
-#   • high  (≥100%) — ✅ HIGH
-#   • low   (≥ 98%) — 🟡 LOW
-#   • warn  (≥ 95%) — 🟠 WARNING (approaching break threshold, release permitted)
-#   • break (< 95%) — ❌ FAILED (Stryker exits with non-zero code, hard break gate)
+#   • Release Gate (workflow_call from publish.yml), Weekly Schedule, & Manual Dispatch: Full matrix across all 17 packages.
+#   • Threshold policy: high=100%, low=98%, break=95% (concurrency <= 2).
 # ─────────────────────────────────────────────────────────────────────────────
 
 on:
@@ -47,7 +38,11 @@ on:
           - Basic
           - Standard
           - Advanced
-  # Weekly scheduled execution (Monday 04:00 UTC) to catch regressions early
+      run-all:
+        description: "Force execution across all packages (bypassing diff detection)"
+        required: false
+        default: true
+        type: boolean
   schedule:
     - cron: "0 4 * * 1"
   workflow_call:
@@ -57,92 +52,94 @@ on:
         required: false
         default: "Standard"
         type: string
+      run-all:
+        description: "Force execution across all packages"
+        required: false
+        default: false
+        type: boolean
+      base-ref:
+        description: "Git base reference for change detection"
+        required: false
+        default: "origin/main"
+        type: string
+      head-ref:
+        description: "Git head reference for change detection"
+        required: false
+        default: "HEAD"
+        type: string
+
+concurrency:
+  group: mutation-testing-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
 
 env:
   DOTNET_NOLOGO: true
   DOTNET_SKIP_FIRST_TIME_EXPERIENCE: true
 
 jobs:
-  mutation-test:
-    name: Stryker — ${{ matrix.name }}
+  detect-changes:
+    name: Detect Affected Packages
     runs-on: ubuntu-latest
     permissions:
       contents: read
-    # Timeout rationale: Full multi-package mutation testing can take well over an hour (>60-90 min).
-    # A timeout of 360 minutes (6 hours) prevents premature kills while adhering to GitHub Actions runner limits.
+    outputs:
+      has_code_changes: ${{ steps.detect.outputs.has_code_changes }}
+      has_affected_packages: ${{ steps.detect.outputs.has_affected_packages }}
+      affected_count: ${{ steps.detect.outputs.affected_count }}
+      matrix: ${{ steps.detect.outputs.matrix }}
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Run Package Detection
+        id: detect
+        shell: pwsh
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref }}
+          BEFORE_SHA: ${{ github.event.before }}
+          INPUT_RUN_ALL: ${{ inputs.run-all }}
+          INPUT_BASE_REF: ${{ inputs.base-ref }}
+          INPUT_HEAD_REF: ${{ inputs.head-ref }}
+        run: |
+          $isScheduled = ($env:EVENT_NAME -eq 'schedule')
+          $isDispatch  = ($env:EVENT_NAME -eq 'workflow_dispatch')
+          $isMainPush  = ($env:EVENT_NAME -eq 'push' -and $env:REF_NAME -eq 'refs/heads/main')
+          $forceRunAll = ($env:INPUT_RUN_ALL -eq 'true') -or $isScheduled -or $isMainPush -or ($isDispatch -and $env:INPUT_RUN_ALL -ne 'false')
+          $forceRunAllStr = if ($forceRunAll) { 'true' } else { 'false' }
+
+          $baseRef = if (-not [string]::IsNullOrWhiteSpace($env:INPUT_BASE_REF)) {
+            $env:INPUT_BASE_REF
+          } elseif ($env:EVENT_NAME -eq 'push' -and -not [string]::IsNullOrWhiteSpace($env:BEFORE_SHA) -and $env:BEFORE_SHA -notmatch '^0+$') {
+            $env:BEFORE_SHA
+          } else {
+            'origin/main'
+          }
+          $headRef = if (-not [string]::IsNullOrWhiteSpace($env:INPUT_HEAD_REF)) { $env:INPUT_HEAD_REF } else { 'HEAD' }
+
+          Write-Host "Running detect-affected-projects with RunAllMode: $forceRunAllStr (BaseRef=$baseRef, HeadRef=$headRef)"
+          ./scripts/detect-affected-projects.ps1 `
+            -BaseRef $baseRef `
+            -HeadRef $headRef `
+            -RunAllMode $forceRunAllStr
+
+  mutation-test:
+    name: Stryker — ${{ matrix.name }}
+    runs-on: ubuntu-latest
+    needs: detect-changes
+    if: needs.detect-changes.outputs.has_affected_packages == 'true'
+    permissions:
+      contents: read
     timeout-minutes: 360
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - name: Core
-            config: stryker-config.json
-            output-dir: StrykerOutput/core
-            artifact-name: stryker-report-core
-          - name: Abstractions
-            config: stryker-abstractions-config.json
-            output-dir: StrykerOutput/abstractions
-            artifact-name: stryker-report-abstractions
-          - name: Analyzers
-            config: stryker-analyzers-config.json
-            output-dir: StrykerOutput/analyzers
-            artifact-name: stryker-report-analyzers
-          - name: Dapper
-            config: stryker-dapper-config.json
-            output-dir: StrykerOutput/dapper
-            artifact-name: stryker-report-dapper
-          - name: DapperExtensions
-            config: stryker-dapperextensions-config.json
-            output-dir: StrykerOutput/dapperextensions
-            artifact-name: stryker-report-dapperextensions
-          - name: EntityFrameworkCore
-            config: stryker-efcore-config.json
-            output-dir: StrykerOutput/efcore
-            artifact-name: stryker-report-efcore
-          - name: Generators
-            config: stryker-generators-config.json
-            output-dir: StrykerOutput/generators
-            artifact-name: stryker-report-generators
-          - name: Linq
-            config: stryker-linq-config.json
-            output-dir: StrykerOutput/linq
-            artifact-name: stryker-report-linq
-          - name: MariaDb
-            config: stryker-mariadb-config.json
-            output-dir: StrykerOutput/mariadb
-            artifact-name: stryker-report-mariadb
-          - name: MongoDB
-            config: stryker-mongodb-config.json
-            output-dir: StrykerOutput/mongodb
-            artifact-name: stryker-report-mongodb
-          - name: MsSql
-            config: stryker-mssql-config.json
-            output-dir: StrykerOutput/mssql
-            artifact-name: stryker-report-mssql
-          - name: MySql
-            config: stryker-mysql-config.json
-            output-dir: StrykerOutput/mysql
-            artifact-name: stryker-report-mysql
-          - name: Oracle
-            config: stryker-oracle-config.json
-            output-dir: StrykerOutput/oracle
-            artifact-name: stryker-report-oracle
-          - name: PostgreSql
-            config: stryker-postgresql-config.json
-            output-dir: StrykerOutput/postgresql
-            artifact-name: stryker-report-postgresql
-          - name: Sql
-            config: stryker-sql-config.json
-            output-dir: StrykerOutput/sql
-            artifact-name: stryker-report-sql
-          - name: Sqlite
-            config: stryker-sqlite-config.json
-            output-dir: StrykerOutput/sqlite
-            artifact-name: stryker-report-sqlite
-          - name: Result
-            config: stryker-result-config.json
-            output-dir: StrykerOutput/result
-            artifact-name: stryker-report-result
+        include: ${{ fromJson(needs.detect-changes.outputs.matrix) }}
 
     steps:
       - name: Checkout
@@ -153,70 +150,77 @@ jobs:
         with:
           dotnet-version: "10.0.x"
 
+      - name: Restore Pinned CLI Tools
+        run: dotnet tool restore
+
       - name: Restore dependencies
         run: dotnet restore EricksonLopez.Specifications.slnx
 
       - name: Build (Release)
         run: dotnet build EricksonLopez.Specifications.slnx --no-restore --configuration Release
 
-      - name: Restore dotnet tools
-        run: dotnet tool restore
-
       - name: Run Stryker (${{ matrix.name }})
         id: stryker
+        working-directory: ${{ matrix.test-dir }}
+        env:
+          MATRIX_NAME: ${{ matrix.name }}
+          MATRIX_CONFIG: ${{ github.workspace }}/${{ matrix.config }}
+          MATRIX_OUTPUT_DIR: ${{ github.workspace }}/${{ matrix.output-dir }}
+          MUTATION_LEVEL: ${{ inputs.mutation-level || 'Standard' }}
+          STRYKER_MUTATION_RUN: "true"
         run: |
           set +e
           for attempt in 1 2; do
-            echo "Running Stryker attempt $attempt for ${{ matrix.name }}..."
-            dotnet stryker \
-              --config-file ${{ matrix.config }} \
+            echo "Running Stryker attempt $attempt for ${MATRIX_NAME}..."
+            dotnet tool run dotnet-stryker \
+              --config-file "$MATRIX_CONFIG" \
               --test-runner vstest \
-              --mutation-level ${{ inputs.mutation-level || 'Standard' }} \
-              --output ${{ matrix.output-dir }}
+              --mutation-level "$MUTATION_LEVEL" \
+              --output "$MATRIX_OUTPUT_DIR"
             STRYKER_EXIT_CODE=$?
             if [ $STRYKER_EXIT_CODE -eq 0 ]; then
               break
             fi
-            # If Stryker crashed during initialization (known solution mode issue #3746), no mutation-report.json was produced.
-            # In that case, clean up and retry once.
-            if [ ! -f "${{ matrix.output-dir }}/reports/mutation-report.json" ] && [ $attempt -lt 2 ]; then
+            if [ ! -f "${MATRIX_OUTPUT_DIR}/reports/mutation-report.json" ] && [ $attempt -lt 2 ]; then
               echo "Stryker crashed before generating report (known runner issue #3746). Retrying..."
-              rm -rf "${{ matrix.output-dir }}"
+              rm -rf "$MATRIX_OUTPUT_DIR"
               continue
             fi
             break
           done
-          echo "exit_code=$STRYKER_EXIT_CODE" >> $GITHUB_OUTPUT
+          echo "exit_code=$STRYKER_EXIT_CODE" >> "$GITHUB_OUTPUT"
           echo "Stryker finished with exit code: $STRYKER_EXIT_CODE"
           exit $STRYKER_EXIT_CODE
 
       - name: Upload Stryker report (${{ matrix.name }})
         if: always()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ matrix.artifact-name }}-${{ github.run_id }}
           path: ${{ matrix.output-dir }}/
           retention-days: 30
 
-      # ─── Extract and report mutation score ───────────────────────────────
       - name: Extract and report mutation score (${{ matrix.name }})
         id: report
         if: always()
-        run: node scripts/record-stryker-result.js "${{ matrix.output-dir }}" "${{ matrix.name }}" "${{ matrix.config }}"
+        env:
+          MATRIX_OUTPUT_DIR: ${{ matrix.output-dir }}
+          MATRIX_NAME: ${{ matrix.name }}
+          MATRIX_CONFIG: ${{ matrix.config }}
+        run: node scripts/record-stryker-result.js "$MATRIX_OUTPUT_DIR" "$MATRIX_NAME" "$MATRIX_CONFIG"
 
       - name: Upload summary JSON (${{ matrix.name }})
         if: always()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: stryker-summary-${{ matrix.name }}
           path: StrykerOutput/summary-${{ matrix.name }}.json
           retention-days: 30
 
-  # ─── Consolidated Gate Aggregation & Commit Status ───────────────────────────
   mutation-gate-summary:
     name: Consolidated Quality Gate & Commit Status
     runs-on: ubuntu-latest
-    needs: mutation-test
+    needs: [detect-changes, mutation-test]
     if: always()
     permissions:
       contents: read
@@ -228,6 +232,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Download all summary artifacts
+        if: needs.detect-changes.outputs.has_affected_packages == 'true'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: stryker-summary-*
@@ -236,12 +241,23 @@ jobs:
 
       - name: Evaluate Consolidated Mutation Quality Gate
         id: eval-gate
+        env:
+          HAS_AFFECTED: ${{ needs.detect-changes.outputs.has_affected_packages }}
+          EXPECTED_COUNT: ${{ needs.detect-changes.outputs.affected_count }}
+          MATRIX_RESULT: ${{ needs.mutation-test.result }}
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         with:
           script: |
             const fs = require('fs');
             const path = require('path');
 
+            if (process.env.HAS_AFFECTED !== 'true') {
+              console.log('No packages affected by this PR/commit. Skipping commit status update.');
+              return;
+            }
+
+            const expectedCount = Number.parseInt(process.env.EXPECTED_COUNT || '0', 10);
+            const matrixResult = process.env.MATRIX_RESULT || '';
             const summariesDir = path.join(process.cwd(), 'all-summaries');
             function findSummaryFiles(dir) {
               let results = [];
@@ -258,13 +274,12 @@ jobs:
             }
 
             const summaryFiles = findSummaryFiles(summariesDir);
-
             console.log(`Found ${summaryFiles.length} summary files in ${summariesDir}`);
 
             const packages = [];
             let totalKilled = 0;
             let totalMutants = 0;
-            let allPassed = summaryFiles.length > 0;
+            let allPassed = (matrixResult === 'success') && summaryFiles.length > 0 && summaryFiles.length >= expectedCount;
             let thresholdHigh = 100;
             let thresholdLow = 98;
             let thresholdBreak = 95;
@@ -293,32 +308,31 @@ jobs:
               }
             }
 
-            const overallScore = totalMutants > 0 ? ((totalKilled / totalMutants) * 100).toFixed(2) : (packages.length > 0 ? "100.00" : "0.00");
+            const overallScore = totalMutants > 0 ? ((totalKilled / totalMutants) * 100).toFixed(2) : "0.00";
             const numScore = parseFloat(overallScore);
 
             let statusLabel = '❌ FAILED';
-            if (allPassed && numScore >= thresholdHigh) {
+            let asciiStatusLabel = 'FAILED';
+            if (allPassed && totalMutants > 0 && numScore >= thresholdHigh) {
               statusLabel = '✅ HIGH';
-            } else if (allPassed && numScore >= thresholdLow) {
+              asciiStatusLabel = 'HIGH';
+            } else if (allPassed && totalMutants > 0 && numScore >= thresholdLow) {
               statusLabel = '🟡 LOW';
-            } else if (allPassed && numScore >= thresholdBreak) {
+              asciiStatusLabel = 'LOW';
+            } else if (allPassed && totalMutants > 0 && numScore >= thresholdBreak) {
               statusLabel = '🟠 WARNING';
+              asciiStatusLabel = 'WARNING';
             } else {
               statusLabel = '❌ FAILED';
+              asciiStatusLabel = 'FAILED';
               allPassed = false;
             }
 
             const targetSha = context.sha;
             const executionDate = new Date().toISOString();
 
-            console.log(`Consolidated Score: ${overallScore}%`);
-            console.log(`Overall Status   : ${statusLabel}`);
-            console.log(`Passed Gate      : ${allPassed}`);
-
-            // Append Consolidated Summary Table to Step Summary with all mandatory metrics
             let md = `\n# 🛡️ Consolidated Stryker Mutation Testing Quality Gate\n\n`;
-            md += `| Metric | Value |\n`;
-            md += `|--------|-------|\n`;
+            md += `| Metric | Value |\n|--------|-------|\n`;
             md += `| **Overall Mutation Score** | **${overallScore}%** |\n`;
             md += `| **Total Mutants Killed** | ${totalKilled} |\n`;
             md += `| **Total Mutants** | ${totalMutants} |\n`;
@@ -330,8 +344,7 @@ jobs:
             md += `| **Execution date** | ${executionDate} |\n\n`;
 
             md += `### Package Breakdown\n\n`;
-            md += `| Package | Score | Killed / Total | Status |\n`;
-            md += `|---------|-------|----------------|--------|\n`;
+            md += `| Package | Score | Killed / Total | Status |\n|---------|-------|----------------|--------|\n`;
             for (const p of packages) {
               md += `| **${p.package}** | **${p.mutation_score !== undefined ? p.mutation_score : p.score}%** | ${p.mutants_killed !== undefined ? p.mutants_killed : p.killed}/${p.total_mutants !== undefined ? p.total_mutants : p.total} | ${p.status} |\n`;
             }
@@ -343,11 +356,8 @@ jobs:
               fs.appendFileSync(summaryPath, md, 'utf8');
             }
 
-            // Post GitHub Commit Status
             const state = allPassed ? 'success' : 'failure';
-            const description = `Score: ${overallScore}% (${packages.filter(p => p.passed_break || p.passed).length}/${packages.length} pkgs >= ${thresholdBreak}%) - ${statusLabel}`;
-
-            console.log(`Publishing commit status for ${targetSha}: state=${state}, description="${description}"`);
+            const description = `Score: ${overallScore}% (${packages.filter(p => p.passed_break || p.passed).length}/${expectedCount} pkgs >= ${thresholdBreak}%) - ${asciiStatusLabel}`;
 
             try {
               await github.rest.repos.createCommitStatus({
@@ -359,11 +369,10 @@ jobs:
                 description: description.substring(0, 140),
                 target_url: `https://github.com/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`
               });
-              console.log('✅ Successfully created commit status mutation-testing/stryker');
             } catch (err) {
               console.error('⚠️ Failed to create commit status:', err.message);
             }
 
             if (!allPassed) {
-              core.setFailed(`Consolidated Stryker Mutation Testing Gate failed: score=${overallScore}%, passed=${allPassed}`);
+              core.setFailed(`Consolidated Stryker Mutation Testing Gate failed: score=${overallScore}%, summaries=${summaryFiles.length}/${expectedCount}, matrixResult=${matrixResult}`);
             }

@@ -40,18 +40,18 @@ public class ActiveCustomerSpec : Specification<Customer>
 
 ### EricksonLopez pattern
 ```csharp
+// Query descriptor — separate from the domain rule
+var query = new ActiveCustomer()
+    .ToQuerySpec()
+    .OrderBy(c => c.Name)
+    .Take(20);
+
 // Domain spec — pure predicate only
 public sealed class ActiveCustomer : Specification<Customer>
 {
     protected override Expression<Func<Customer, bool>> BuildExpression()
         => c => c.IsActive;
 }
-
-// Query descriptor — separate from the domain rule
-var query = new ActiveCustomer()
-    .ToQuerySpec()
-    .OrderBy(c => c.Name)
-    .Take(20);
 ```
 
 **Key difference**: In EricksonLopez, ordering and pagination belong to `QuerySpec<T>`, NOT to the domain specification. The domain spec is a pure predicate.
@@ -132,14 +132,21 @@ var result = await dbContext.Customers.Apply(querySpec).ToListAsync();
 
 ### Ardalis
 ```csharp
-public class CustomerRepository : EfRepository<Customer>, ICustomerRepository
+public class CustomerRepository : RepositoryBase<Customer>, ICustomerRepository
 {
     public CustomerRepository(AppDbContext dbContext) : base(dbContext) { }
 }
 ```
 
-### EricksonLopez — implement IReadRepository<T> directly
+### EricksonLopez — inherit from EfReadRepository<T> or implement IReadRepository<T>
 ```csharp
+// Option 1: Inherit from built-in EfReadRepository<T>
+public class CustomerRepository : EfReadRepository<Customer>, ICustomerRepository
+{
+    public CustomerRepository(AppDbContext dbContext) : base(dbContext) { }
+}
+
+// Option 2: Implement IReadRepository<T> directly
 public sealed class EfCustomerRepository : IReadRepository<Customer>
 {
     private readonly AppDbContext _dbContext;
@@ -190,7 +197,7 @@ public sealed class EfCustomerRepository : IReadRepository<Customer>
 | EF Core IQueryable | ✅ | ✅ | Via .Apply() |
 | Include / ThenInclude | ✅ | ❌ (by design) | Move to repository |
 | Write repository | ✅ | ❌ (by design) | Implement yourself |
-| Roslyn analyzers | ❌ | ✅ (SPEC001–SPEC011) | Compile-time enforcement (SPEC011 detects Ardalis specs) |
+| Roslyn analyzers | ❌ | ✅ (SPEC001–SPEC013) | Compile-time enforcement (SPEC011 detects Ardalis specs) |
 | Expression.Invoke-free | ✅ | ✅ | |
 | Immutable query descriptor | ❌ (mutable) | ✅ (sealed record) | Thread-safe caching |
 | Dynamic string ordering | ✅ | ❌ (by design) | Type-unsafe anti-pattern |

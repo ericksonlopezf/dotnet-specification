@@ -1,8 +1,10 @@
 // Copyright © Erickson Lopez. MIT License.
 using System;
 using System.Collections.Generic;
+using System.Diagnostics.CodeAnalysis;
 using System.Linq;
 using System.Linq.Expressions;
+using System.Runtime.CompilerServices;
 using AwesomeAssertions;
 using EricksonLopez.Specification.Linq;
 using Xunit;
@@ -24,9 +26,7 @@ public sealed class QuerySpecLinqExtensionsTests
         new Customer { Id = 5, Name = "Eve", IsActive = true, IsDeleted = false, CreditLimit = 500m, CountryCode = "US" }
     }.AsQueryable();
 
-    // ──────────────────────────────────────────────────────────────────────────
     // Filtering
-    // ──────────────────────────────────────────────────────────────────────────
 
     [Fact]
     public void Apply_WithSingleWhere_FiltersCorrectly()
@@ -50,9 +50,7 @@ public sealed class QuerySpecLinqExtensionsTests
         result.Should().HaveCount(3); // Alice, Diana, Eve (Charlie is deleted)
     }
 
-    // ──────────────────────────────────────────────────────────────────────────
     // Ordering
-    // ──────────────────────────────────────────────────────────────────────────
 
     [Fact]
     public void Apply_WithOrderBy_OrdersAscending()
@@ -103,9 +101,7 @@ public sealed class QuerySpecLinqExtensionsTests
         result[3].Name.Should().Be("Charlie");
     }
 
-    // ──────────────────────────────────────────────────────────────────────────
     // Pagination
-    // ──────────────────────────────────────────────────────────────────────────
 
     [Fact]
     public void Apply_WithTake_LimitsResults()
@@ -143,9 +139,7 @@ public sealed class QuerySpecLinqExtensionsTests
         result[1].Id.Should().Be(4);
     }
 
-    // ──────────────────────────────────────────────────────────────────────────
     // Combined
-    // ──────────────────────────────────────────────────────────────────────────
 
     [Fact]
     public void Apply_ComplexSpec_FiltersOrdersAndPaginatesCorrectly()
@@ -163,9 +157,7 @@ public sealed class QuerySpecLinqExtensionsTests
         result[1].CreditLimit.Should().Be(5000m);  // Alice
     }
 
-    // ──────────────────────────────────────────────────────────────────────────
     // Distinct
-    // ──────────────────────────────────────────────────────────────────────────
 
     [Fact]
     public void Apply_WithDistinct_ReturnsDistinctResults()
@@ -192,9 +184,7 @@ public sealed class QuerySpecLinqExtensionsTests
         projectedResult.Should().HaveCount(1);
     }
 
-    // ──────────────────────────────────────────────────────────────────────────
     // Domain spec integration
-    // ──────────────────────────────────────────────────────────────────────────
 
     [Fact]
     public void Apply_DomainSpecConvertedToQuerySpec_WorksCorrectly()
@@ -215,9 +205,7 @@ public sealed class QuerySpecLinqExtensionsTests
         result.Should().HaveCount(5);
     }
 
-    // ──────────────────────────────────────────────────────────────────────────
     // Projected QuerySpec<T, TResult>
-    // ──────────────────────────────────────────────────────────────────────────
 
     [Fact]
     public void ApplyProjected_WithAllClauses_TranslatesCorrectly()
@@ -291,9 +279,7 @@ public sealed class QuerySpecLinqExtensionsTests
         result[0].Should().Be("Bob");
     }
 
-    // ──────────────────────────────────────────────────────────────────────────
     // Argument Null Exceptions
-    // ──────────────────────────────────────────────────────────────────────────
 
     [Fact]
     public void Apply_NullSource_ThrowsArgumentNullException()
@@ -706,6 +692,101 @@ public sealed class QuerySpecLinqExtensionsTests
 
         public bool IsSatisfiedBy(Customer entity)
             => throw new InvalidOperationException("IsSatisfiedBy should not be evaluated.");
+    }
+
+    [Fact]
+    public void Where_IEnumerable_FiltersCorrectly()
+    {
+        var list = _customers.ToList();
+        var spec = Spec.For<Customer>(c => c.IsActive);
+        var result = list.Where(spec).ToList();
+        result.Should().HaveCount(4);
+        result.Should().OnlyContain(c => c.IsActive);
+    }
+
+    [Fact]
+    public void Any_IEnumerable_EvaluatesCorrectly()
+    {
+        var list = _customers.ToList();
+        var specTrue = Spec.For<Customer>(c => c.IsActive);
+        var specFalse = Spec.For<Customer>(c => c.CreditLimit > 100000m);
+        list.Any(specTrue).Should().BeTrue();
+        list.Any(specFalse).Should().BeFalse();
+    }
+
+    [Fact]
+    public void All_IEnumerable_EvaluatesCorrectly()
+    {
+        var list = _customers.ToList();
+        var specAll = Spec.For<Customer>(c => c.Id > 0);
+        var specNotAll = Spec.For<Customer>(c => c.IsActive);
+        list.All(specAll).Should().BeTrue();
+        list.All(specNotAll).Should().BeFalse();
+    }
+
+    [Fact]
+    public void Count_IEnumerable_EvaluatesCorrectly()
+    {
+        var list = _customers.ToList();
+        var spec = Spec.For<Customer>(c => c.IsActive);
+        list.Count(spec).Should().Be(4);
+    }
+
+    [Fact]
+    public void FirstOrDefault_IEnumerable_EvaluatesCorrectly()
+    {
+        var list = _customers.ToList();
+        var spec = Spec.For<Customer>(c => c.Id == 2);
+        var result = list.FirstOrDefault(spec);
+        result.Should().NotBeNull();
+        result!.Name.Should().Be("Bob");
+
+        var specNone = Spec.For<Customer>(c => c.Id == 999);
+        list.FirstOrDefault(specNone).Should().BeNull();
+    }
+
+    [Fact]
+    public void GetPredicate_NonExpressionSpecification_FallsBackToIsSatisfiedBy()
+    {
+        var list = _customers.ToList();
+        var pureSpec = new PureSpecification<Customer>(c => c.Name == "Alice");
+        var result = list.Where(pureSpec).ToList();
+        result.Should().ContainSingle();
+        result[0].Name.Should().Be("Alice");
+    }
+
+    [Fact]
+    [RequiresDynamicCode("ToCompiledPredicate compiles expressions.")]
+    public void GetPredicate_ClosureMemoryLeak_WeakReferenceCollected()
+    {
+        WeakReference specRef;
+        RunWhereWithClosure(out specRef);
+
+        for (int i = 0; i < 3; i++)
+        {
+            GC.Collect(2, GCCollectionMode.Forced, blocking: true);
+            GC.WaitForPendingFinalizers();
+            GC.Collect(2, GCCollectionMode.Forced, blocking: true);
+        }
+
+        specRef.IsAlive.Should().BeFalse("Specification cached in ConditionalWeakTable must be collected.");
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private void RunWhereWithClosure(out WeakReference specRef)
+    {
+        int targetId = 1;
+        var spec = Spec.For<Customer>(c => c.Id == targetId);
+        specRef = new WeakReference(spec);
+
+        var list = _customers.ToList();
+        var filtered = list.Where(spec).ToList();
+        filtered.Should().ContainSingle();
+    }
+
+    private sealed class PureSpecification<T>(Func<T, bool> predicate) : ISpecification<T>
+    {
+        public bool IsSatisfiedBy(T candidate) => predicate(candidate);
     }
 }
 

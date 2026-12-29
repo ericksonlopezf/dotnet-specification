@@ -249,7 +249,7 @@ Scale: 0=absent, 5=partial, 10=native/complete
 
 | Library | NativeAOT | Trimming | Reflection | Dynamic Code | Source Generator | Analyzer | Evidence |
 |---|---|---|---|---|---|---|---|
-| EricksonLopez.Specification | Compatible by design | Safe (annotations needed in 2 places) | Minimal (PropertyInfo.GetValue in interpreter, FieldInfo.GetValue in translator) | [RequiresDynamicCode] properly annotated on JIT path | Stub implemented | SPEC001-SPEC011 implemented | Source code audit |
+| EricksonLopez.Specification | Compatible by design | Safe (annotations needed in 2 places) | Minimal (PropertyInfo.GetValue in interpreter, FieldInfo.GetValue in translator) | [RequiresDynamicCode] properly annotated on JIT path | Incremental generator (`[Spec]`, `[SpecColumnResolver]`, `SPEC100`) | SPEC001-SPEC013 implemented | Source code audit |
 | Ardalis.Specification | Incompatible | Not safe | Heavy (expression evaluators use reflection) | Implicit (no annotations) | None | None | Search evidence + Microsoft guidance |
 | LinqKit | Incompatible by design | Not safe | Heavy (ExpressionExpander, AsExpandable) | Implicit (no annotations) | None | None | Search evidence + .NET AOT docs |
 | EF Core | Experimental (precompilation only) | Requires precompilation + interceptors | Eliminated by precompilation | Eliminated by precompilation | Uses interceptors at build time | None | Microsoft docs |
@@ -863,7 +863,7 @@ Scale: 0-10. Methodology: 0=absent, 5=partial or workaround, 10=native first-cla
 
 Evidence-based reasons:
 
-1. NativeAOT compatibility: If your deployment target includes AOT (MAUI, serverless cold start, .NET 9+ AOT publishing), Ardalis.Specification does not work. EricksonLopez does.
+1. NativeAOT compatibility: If your deployment target includes AOT (MAUI, serverless cold start, .NET 10 AOT publishing), Ardalis.Specification does not work. EricksonLopez does.
 
 2. DDD architectural purity: Ardalis mixes ordering, pagination, and includes into the domain specification. EricksonLopez maintains a strict predicate-only Specification<T> with a separate QuerySpec<T> for query concerns. This is the architecturally correct implementation.
 
@@ -949,7 +949,7 @@ Verifiable today (from source code):
   4. ExpressionHasher -- structural hash for caching -- unique
   5. ExpressionSimplifier -- constant folding before query dispatch -- unique
   6. QuerySpec<T> as sealed immutable record -- unique among spec libraries
-  7. SPEC001–SPEC011 Roslyn analyzers — unique (11 diagnostics, all implemented)
+  7. SPEC001–SPEC013 Roslyn analyzers — unique (13 diagnostics, all implemented)
 
 Verifiable by benchmark (not yet run but architecturally predictable):
   8. Compiled delegate cache by structural hash = cache hits across instances, not just within one
@@ -968,7 +968,7 @@ Competition: Ardalis owns the mainstream EF Core space (18.8M downloads). LinqKi
 
 EricksonLopez cannot and should not compete for the mainstream Ardalis market in the near term.
 The target segment is:
-  - Teams using NativeAOT (.NET 9+ AOT, MAUI, serverless)
+  - Teams using NativeAOT (.NET 10 AOT, MAUI, serverless)
   - Teams using Dapper alongside or instead of EF Core
   - Teams with strict DDD architecture where predicate-only specifications matter
   - Teams that want compile-time architectural guardrails (Roslyn analyzers)
@@ -993,7 +993,7 @@ This is a real and growing segment. NativeAOT adoption is increasing with each .
 
 1. Ecosystem trust: 0 downloads vs. Ardalis 18.8M. This is not a technical problem but a real market problem.
 2. Documentation: less comprehensive than Ardalis. No tutorials, no sample projects beyond tests.
-3. EF Core deep integration: Ardalis has 10+ years of EF Core-specific evaluator refinement. EricksonLopez.Linq is simpler but less battle-tested.
+3. EF Core deep integration: Ardalis has 10+ years of EF Core-specific evaluator refinement. EricksonLopez.Linq is simpler and newer in production.
 4. Include/ThenInclude: absent by design, but users from Ardalis will miss it. The workaround (implement in infrastructure) requires more code.
 5. Write repository: absent by design, but common ask from CRUD teams.
 6. Performance (interpreted path): ExpressionInterpreter is 5-20x slower than compiled delegate. This is a real cost that must be clearly documented.
@@ -1015,7 +1015,7 @@ This is a real and growing segment. NativeAOT adoption is increasing with each .
 1. Only specification library with NativeAOT-safe in-memory evaluation via ExpressionInterpreter
 2. Only specification library with Expression -> SQL translation pipeline for Dapper
 3. Only specification library guaranteeing Expression.Invoke-free composition
-4. Only specification library shipping Roslyn analyzers (SPEC001–SPEC011)
+4. Only specification library shipping Roslyn analyzers (SPEC001–SPEC013)
 5. Only specification library with immutable thread-safe query descriptor as sealed record
 6. Only specification library with structural expression hashing for cache keys
 7. Only specification library with boolean constant folding (ExpressionSimplifier)

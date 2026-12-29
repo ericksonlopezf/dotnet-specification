@@ -204,7 +204,7 @@ ADR: adr-003, adr-011, adr-014
 
 `WhereRaw("custom SQL fragment")` will not exist in any public adapter.
 
-`RawPredicateNode` exists as an internal AST node but is not exposed in the public SQL translation API.
+`RawPredicateNode` was completely removed from `EricksonLopez.Specification.Sql` in `v3.0.0` in strict enforcement of `ADR-013`.
 
 ADR: adr-013
 

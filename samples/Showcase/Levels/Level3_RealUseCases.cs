@@ -21,7 +21,10 @@ public sealed class Level3_RealUseCases : ILevel
     private readonly ILogger<Level3_RealUseCases> _logger;
 
     /// <inheritdoc/>
-    public string Name => "Level 3 — Real-World Use Cases";
+    public int LevelNumber => 3;
+
+    /// <inheritdoc/>
+    public string Title => "Level 03 — Real-World Domain & LINQ Scenarios";
 
     /// <inheritdoc/>
     public string Description => "Application of QuerySpec<T> and QuerySpec<T,TResult> against IQueryable using QuerySpecLinqExtensions.";
@@ -29,20 +32,18 @@ public sealed class Level3_RealUseCases : ILevel
     /// <summary>
     /// Initializes a new instance of the level.
     /// </summary>
-    /// <param name="logger">The logger used for output.</param>
+    /// <param name="logger">The logger for diagnostic output.</param>
     public Level3_RealUseCases(ILogger<Level3_RealUseCases> logger)
     {
         _logger = logger;
     }
 
     /// <inheritdoc/>
-    public Task ExecuteAsync()
+    public Task RunAsync()
     {
-        _logger.LogInformation("--- {Name} ---", Name);
+        _logger.LogInformation("--- {Title} ---", Title);
 
-        // ─────────────────────────────────────────────────────────────────
         // Test data — simulating an EF Core DbSet<Customer>.
-        // ─────────────────────────────────────────────────────────────────
         var customers = new List<Customer>
         {
             new Customer { Name = "Alice",   IsActive = true,  TotalPurchases = 25, CreditLimit = 10_000m, CreatedAt = DateTime.UtcNow.AddDays(-60) },
@@ -52,11 +53,9 @@ public sealed class Level3_RealUseCases : ILevel
             new Customer { Name = "Eve",     IsActive = true,  TotalPurchases = 11, CreditLimit = 7_500m, CreatedAt = DateTime.UtcNow.AddDays(-3) },
         }.AsQueryable();
 
-        // ─────────────────────────────────────────────────────────────────
         // 1. Apply<T>(IQueryable<T>, QuerySpec<T>)
         //    Applies filters, ordering, and pagination onto an IQueryable<T>.
         //    EF Core translates this to server-side SQL.
-        // ─────────────────────────────────────────────────────────────────
         var topVipQuery = QuerySpec<Customer>.Empty
             .Where(c => c.IsActive)
             .Where(c => c.TotalPurchases > 10)
@@ -69,11 +68,9 @@ public sealed class Level3_RealUseCases : ILevel
         foreach (var c in topVip)
             _logger.LogInformation("  - {Name}: {Purchases} purchases", c.Name, c.TotalPurchases);
 
-        // ─────────────────────────────────────────────────────────────────
         // 2. Apply<T, TResult>(IQueryable<T>, QuerySpec<T, TResult>)
         //    Applies a projected QuerySpec producing IQueryable<TResult>.
         //    Ideal for DTOs/projections without loading whole entities.
-        // ─────────────────────────────────────────────────────────────────
         var summaryQuery = new QuerySpec<Customer, CustomerSummary>()
             .Where(c => c.IsActive)
             .OrderBy(c => c.TotalPurchases)
@@ -85,11 +82,9 @@ public sealed class Level3_RealUseCases : ILevel
         foreach (var s in summaries)
             _logger.LogInformation("  - {Name}: {Purchases} purchases", s.Name, s.TotalPurchases);
 
-        // ─────────────────────────────────────────────────────────────────
         // 3. Any<T>(IQueryable<T>, IExpressionSpecification<T>)
         //    Checks if any element satisfies the specification.
         //    Translates to: WHERE ... LIMIT 1 / EXISTS in SQL.
-        // ─────────────────────────────────────────────────────────────────
         var activeSpec = new ActiveCustomerSpecification();
         bool hasAnyActive = customers.Any(activeSpec);
 
@@ -101,18 +96,14 @@ public sealed class Level3_RealUseCases : ILevel
 
         _logger.LogInformation("[Any + And] Any active VIP (>20) exists? {R}", hasVipActive);
 
-        // ─────────────────────────────────────────────────────────────────
         // 4. Count<T>(IQueryable<T>, IExpressionSpecification<T>)
         //    Counts elements matching the specification.
         //    Translates to: SELECT COUNT(*) WHERE ... in SQL.
-        // ─────────────────────────────────────────────────────────────────
         int activeCount = customers.Count(activeSpec);
         _logger.LogInformation("[Count] Active customers: {N}", activeCount);
 
-        // ─────────────────────────────────────────────────────────────────
         // 5. DDD Specification composition with fluent QuerySpec
         //    Typical pattern for CQRS Query Handlers.
-        // ─────────────────────────────────────────────────────────────────
         var recentSpec = new RecentCustomerSpecification(daysBack: 7);
         var highCreditSpec = new HighCreditCustomerSpecification(minimumCreditLimit: 5_000m);
 
@@ -128,9 +119,7 @@ public sealed class Level3_RealUseCases : ILevel
         foreach (var c in results)
             _logger.LogInformation("  - {Name}: CreditLimit={CL}", c.Name, c.CreditLimit);
 
-        // ─────────────────────────────────────────────────────────────────
         // 6. Keyset Pagination (Cursor) with Apply
-        // ─────────────────────────────────────────────────────────────────
         var cursorSpec = QuerySpec<Customer>.Empty
             .OrderBy(c => c.TotalPurchases)
             .SeekAfter(c => c.TotalPurchases, 10, take: 2);
@@ -140,9 +129,7 @@ public sealed class Level3_RealUseCases : ILevel
         foreach (var c in cursorResults)
             _logger.LogInformation("  - {Name}: {Purchases} purchases", c.Name, c.TotalPurchases);
 
-        // ─────────────────────────────────────────────────────────────────
         // 7. IQueryable<T> Direct Specification Extensions (Where, All, FirstOrDefault)
-        // ─────────────────────────────────────────────────────────────────
         var queryableWhere = customers.Where(activeSpec).ToList();
         bool queryableAll = customers.All(activeSpec);
         var queryableFirst = customers.FirstOrDefault(vipSpec);
@@ -150,9 +137,7 @@ public sealed class Level3_RealUseCases : ILevel
         _logger.LogInformation("[IQueryable Extensions] Where: {W} items | All active: {A} | FirstOrDefault VIP: {F}",
             queryableWhere.Count, queryableAll, queryableFirst?.Name ?? "None");
 
-        // ─────────────────────────────────────────────────────────────────
         // 8. IEnumerable<T> In-Memory Specification Extensions (Where, Any, All, Count, FirstOrDefault)
-        // ─────────────────────────────────────────────────────────────────
         var inMemoryList = customers.ToList();
         var memWhere = inMemoryList.Where(activeSpec).ToList();
         bool memAny = inMemoryList.Any(vipSpec);

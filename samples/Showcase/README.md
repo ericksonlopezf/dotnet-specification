@@ -6,21 +6,22 @@ The **Showcase** is the official executable reference implementation of the `Eri
 
 ## 🎯 Architecture & Educational Roadmap
 
-The Showcase is organized into 11 strictly graduated levels (`Levels/` folder), demonstrating the library from foundational domain concepts to enterprise Clean Architecture with CQRS:
+The Showcase is organized into 12 strictly graduated levels (`Levels/` folder), demonstrating the library from foundational domain concepts to enterprise Clean Architecture with CQRS and a 100% Public API Coverage Gate:
 
 | Level | Class | Core Responsibility | Public APIs Demonstrated |
 |:---:|---|---|---|
 | **0** | `Level0_Conceptual` | Architectural foundations & problem space | Theoretical DDD Specification, comparisons with alternatives, AOT guarantees |
 | **1** | `Level1_QuickStart` | Minimal setup, basic composition & operators | `Specification<T>`, `Spec.For`, `Spec.True/False`, `Spec.All`, `Spec.Any`, `Spec.Between` (nullable & struct), `operator &`, `operator \|`, `operator !`, `operator true/false`, `BitwiseAnd`, `BitwiseOr`, `LogicalNot`, `ExpressionDebugFormatterRegistry` |
-| **2** | `Level2_Configuration` | Comprehensive QuerySpec capabilities | `QuerySpec<T>`, `QuerySpec<T,TResult>`, `Where`, `TagWith`, `Search`, `OrderBy`, `OrderByDescending`, `ThenBy`, `ThenByDescending`, `Page`, `Take`, `Skip`, `Distinct`, `SeekAfter`, `SeekBefore`, `WithCursor`, `ExpressionSimplifier` |
+| **2** | `Level2_Configuration` | Comprehensive QuerySpec capabilities | `QuerySpec<T>`, `QuerySpec<T,TResult>`, `Where`, `TagWith`, `Search`, `OrderBy`, `OrderByDescending`, `ThenBy`, `ThenByDescending`, `Page`, `Take`, `Skip`, `Distinct`, `SeekAfter`, `SeekBefore`, `WithCursor` |
 | **3** | `Level3_RealUseCases` | LINQ & in-memory evaluation | `QuerySpecLinqExtensions.Apply`, `Any`, `Count`, `Where`, `All`, `FirstOrDefault` across `IQueryable<T>` and `IEnumerable<T>` |
 | **4** | `Level4_AdvancedIntegration` | Provider-agnostic SQL translation | `QuerySpecTranslator<T>`, `ISqlDialect`, `PostgreSqlDialect`, `MsSqlDialect`, `SqliteDialect`, `MySqlDialect`, `MariaDbDialect`, `OracleDialect`, `SnakeCaseColumnNameResolver`, `VerbatimColumnNameResolver` |
 | **5** | `Level5_Processing` | Batching, pagination & cancellation | Batch processing via `Page()`, `CancellationToken` flow, conditional filtering with `Spec.True<T>()`, thread-safety verification |
 | **6** | `Level6_ErrorHandling` | Error prevention & Result pattern | `NotSupportedException` avoidance, argument fast-fail validation, defensive `Spec.Between` checks, `ReadRepositoryResultExtensions` (`ListResultAsync`, `FirstOrDefaultResultAsync`, `SingleOrDefaultResultAsync`, `GetByIdResultAsync`) |
-| **7** | `Level7_Scalability` | Low-level performance & AST engine | `ExpressionHasher`, `ExpressionEqualityComparer`, `ExpressionCompilationCache`, `ExpressionInterpreter`, `ExpressionComposer` (`AndAll`, `OrAny`), `SpecificationDiagnostics` (OpenTelemetry metrics & activity) |
+| **7** | `Level7_Scalability` | Low-level performance & AST engine | `ExpressionCompilationCache`, `ExpressionInterpreter`, `ExpressionComposer` (`AndAll`, `OrAny`), `QueryPlanCache`, `SpecificationDiagnostics` (OpenTelemetry metrics & activity) |
 | **8** | `Level8_Customization` | Custom interfaces & extensibility | Custom `IColumnNameResolver` (Legacy & Explicit mappings), custom `ISqlDialect` implementation |
 | **9** | `Level9_Extensions` | Ecosystem integrations | `QuerySpecDapperExtensions` (Dapper), `EfSpecificationEvaluator` & `QuerySpecEfCoreExtensions` (EF Core), `MongoSpecificationEvaluator` & `MongoReadRepository` (MongoDB), `SpecificationDapperExtensions` (UnitOfWork) |
 | **10** | `Level10_EnterpriseArchitecture` | Clean Architecture + DDD + CQRS | `IReadRepository<T>`, `EfReadRepository<TDbContext, TEntity>`, CQRS Query handlers, ServiceCollection DI extensions |
+| **11** | `Level11_ApiCoverageGate` | Comprehensive Public API Coverage Gate | `Specification` companion, `BetweenExtensions`, `RangeExtensions`, `ResetOrderBy`, `ResetOrderByDescending`, `ClearOrdering`, `ApplyCriteriaOnly`, `MongoReadRepository<TDocument>` (`LongCountAsync`), `FullTextPredicateNode.ValidateLanguageIdentifier`, `CountResultAsync`, `AnyResultAsync` |
 
 ---
 
@@ -36,11 +37,7 @@ dotnet run --project samples/Showcase/EricksonLopez.Specification.Showcase.cspro
 ### Automated / CI Mode (Unattended)
 
 ```bash
-# In PowerShell:
-"" | dotnet run --project samples/Showcase/EricksonLopez.Specification.Showcase.csproj
-
-# In Bash / Linux:
-dotnet run --project samples/Showcase/EricksonLopez.Specification.Showcase.csproj < /dev/null
+dotnet run --project samples/Showcase/EricksonLopez.Specification.Showcase.csproj -c Release -- --all
 ```
 
 ---

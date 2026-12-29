@@ -9,7 +9,9 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <Compile Remove="Class1.cs" />
+    <InternalsVisibleTo Include="EricksonLopez.Specification" />
+    <InternalsVisibleTo Include="EricksonLopez.Specification.Tests" />
+    <InternalsVisibleTo Include="EricksonLopez.Specification.Showcase" />
   </ItemGroup>
 
 </Project>

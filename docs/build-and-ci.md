@@ -27,7 +27,7 @@ flowchart TD
 
     subgraph LongRunning["Performance & Mutation Testing"]
         Mutation["mutation-testing.yml\n(17 Stryker.NET jobs in parallel)"]
-        WeeklyBench["weekly-benchmarks.yml\n(Deep benchmarks: net8.0, net9.0, net10.0)"]
+        WeeklyBench["weekly-benchmarks.yml\n(Deep benchmarks: net10.0)"]
         OnDemandBench["benchmarks.yml\n(On-demand BenchmarkDotNet)"]
     end
 
@@ -43,11 +43,11 @@ flowchart TD
     PRBenchmark --> BenchGate
 
     TagOrDispatch --> Publish
-    Publish -->|Freshness & Drift Gate| Mutation
-    RP -->|On Release PR Merge| Publish
+    Publish -->|"Freshness & Drift Gate"| Mutation
+    RP -->|"On Release PR Merge"| Publish
 
-    Scheduled -->|Sunday 02:00 UTC| WeeklyBench
-    Scheduled -->|Monday 04:00 UTC| Mutation
+    Scheduled -->|"Sunday 02:00 UTC"| WeeklyBench
+    Scheduled -->|"Monday 04:00 UTC"| Mutation
 ```
 
 ---
@@ -89,7 +89,7 @@ flowchart TD
 
 **Secrets**: `SNK_KEY`, `CODECOV_TOKEN`, `SONAR_TOKEN`  
 **Key Steps**:
-1. Restore Strong Name key (`SNK_KEY` decoded to `EricksonLopez.Specifications.snk`).
+1. Restore Strong Name key (`SNK_KEY` decoded to `EricksonLopez.snk`).
 2. Setup Java 17 Zulu and install `dotnet-sonarscanner`.
 3. Begin SonarCloud analysis (conditional on `SONAR_TOKEN`).
 4. Build solution in `Release` configuration.
@@ -109,7 +109,7 @@ flowchart TD
 
 **Purpose**: Validates genuine NativeAOT compatibility (`PublishAot=true`). Emits compilation warnings as errors (`DOTNET_EnableAotCompilationWarningsAsErrors=true`).  
 **Key Steps**:
-1. Setup .NET (8.0.x, 9.0.x, 10.0.x).
+1. Setup .NET (10.0.x).
 2. Install NativeAOT build prerequisites (`clang`, `lld`, `zlib1g-dev`).
 3. Publish `tests/EricksonLopez.Specification.AotSmokeTest/EricksonLopez.Specification.AotSmokeTest.csproj` with `--runtime linux-x64 --self-contained`.
 4. Run `./aot-output/EricksonLopez.Specification.AotSmokeTest` and assert zero exit code.
@@ -151,7 +151,7 @@ flowchart TD
 - Manual dispatch (`workflow_dispatch`)
 
 **Behavior**:
-- Runs BenchmarkDotNet with the full Default Job (statistically rigorous) across `.NET 8.0`, `.NET 9.0`, and `.NET 10.0`.
+- Runs BenchmarkDotNet with the full Default Job (statistically rigorous) on `.NET 10.0` (`net10.0`).
 - Commits updated baseline files to `benchmarks/results/` with `chore(benchmarks): update weekly performance baseline [skip ci]`.
 - Uploads 90-day retained artifact `weekly-benchmark-results-${{ github.run_id }}`.
 
@@ -193,13 +193,11 @@ flowchart TD
    - Enforces mutation gate threshold (≥ 95%).
    - Restores Strong Name key from `SNK_KEY` secret.
    - Builds in `Release` configuration and runs full test suite with coverage.
-   - Packs 16 packages to `./nupkgs/`.
-   - Generates Sigstore provenance attestations via `actions/attest-build-provenance@v2`.
+   - Packs all 17 packages to `./nupkgs/`.
+   - Generates Sigstore provenance attestations via `actions/attest-build-provenance@v4`.
    - Authenticates to NuGet.org via OIDC federated login (`NuGet/login@v1`).
    - Pushes packages with `--skip-duplicate`.
    - Generates a GitHub Release on tag-triggered runs.
-
-> **Ecosystem Note**: `EricksonLopez.Specification.Result` is currently excluded from the publish step in `publish.yml` pending upstream synchronization, as documented in `PULL_REQUEST_TEMPLATE.md`.
 
 ---
 
@@ -233,14 +231,14 @@ flowchart TD
 
 | Property | Value | Source |
 |----------|-------|--------|
-| Target Frameworks | `net8.0;net10.0` (Libraries)<br>`netstandard2.0` (Analyzers & Generators) | `Directory.Build.props` |
-| SDK Version | `10.0.302` | `global.json` |
-| Language Version | `preview` | `Directory.Build.props` |
+| Target Frameworks | `net10.0` (Libraries)<br>`netstandard2.0` (Analyzers & Generators) | `Directory.Build.props` |
+| SDK Version | `10.0.100` | `global.json` |
+| Language Version | `14.0` | `Directory.Build.props` |
 | Nullable | `enable` | `Directory.Build.props` |
 | Implicit Usings | `disable` | `Directory.Build.props` |
 | Treat Warnings As Errors | `true` (global) | `Directory.Build.props` |
 | Analysis Mode | `All` | `Directory.Build.props` |
-| Analysis Level | `latest-all` | `Directory.Build.props` |
+| Analysis Level | `10.0-recommended` | `Directory.Build.props` |
 | Generate Documentation | `true` | `Directory.Build.props` |
 | AOT Compatible | `true` (shipping src) | `Directory.Build.props` |
 | Enable Trim Analyzer | `true` (shipping src) | `Directory.Build.props` |
@@ -251,8 +249,8 @@ flowchart TD
 |-----------|-------------------------|-------------------|---------------------|
 | `*.Tests` / `*.IntegrationTests` | `true` | `false` | `CS1591`, `CA1707`, `IDE1006` (Osherove naming) |
 | `*.Benchmarks` | `true` | `false` | `CS1591`, `CA1707`, `IDE1006` |
-| `*.Analyzers` / `*.Generators` | `true` | `false` | `CS1591`, `RS2008`, `CA1062` |
-| `samples/*` | `false` | `true` (AOT demo) | `CA1515` |
+| `*.Analyzers` / `*.Generators` | `true` | `false` | `RS1038` (Analyzers), `CA1062` |
+| `samples/*` | `true` | `true` (default) | `IDE1006`, `CA1707`, `CA1852`, `CA1305`, `CA1515`, `CS1591` |
 
 ### Build Commands
 
@@ -314,7 +312,7 @@ Coverlet collects coverage during `dotnet test` via the `XPlat Code Coverage` da
 |--------|--------|
 | Format | `opencover` and `cobertura` |
 | Report destination | `./test-results/` |
-| Codecov integration | ✅ Active — `codecov/codecov-action@v4` in `dotnet-build-test.yml` |
+| Codecov integration | ✅ Active — `codecov/codecov-action@v7` in `dotnet-build-test.yml` |
 | Codecov token | `CODECOV_TOKEN` secret |
 | Upload flags | `unittests` (CI), `publish-gate` (publish workflow) |
 
@@ -327,8 +325,8 @@ dotnet test EricksonLopez.Specifications.slnx --collect:"XPlat Code Coverage" --
 ### Static Analysis (SonarCloud + Roslyn)
 
 - **SonarCloud**: `SONAR_TOKEN` secret. Analysis via `dotnet sonarscanner` in `dotnet-build-test.yml`. Organization: `ericksonlopezf`. Conditional — only runs when `SONAR_TOKEN` is present.
-- **Roslyn**: `AnalysisMode=All` and `AnalysisLevel=latest-all` activate all available .NET analyzers globally.
-- **Custom Analyzers**: `EricksonLopez.Specification.Analyzers` provides diagnostics `SPEC001`–`SPEC011` (`DevelopmentDependency=true`).
+- **Roslyn**: `AnalysisMode=All` and `AnalysisLevel=10.0-recommended` activate all available .NET 10 analyzers globally.
+- **Custom Analyzers**: `EricksonLopez.Specification.Analyzers` provides diagnostics `SPEC001`–`SPEC013` (`DevelopmentDependency=true`).
 
 ### Dependency Scanning (Dependabot)
 
@@ -358,10 +356,10 @@ Short-lived branches (`feature/*`, `bugfix/*`, `docs/*`) are merged to `develop`
 
 | Aspect | State |
 |--------|-------|
-| Versioning | `VersionPrefix=2.0.0` in `Directory.Build.props` |
+| Versioning | `VersionPrefix=3.0.0` candidate in `Directory.Build.props` (NuGet.org baseline `2.0.0`) |
 | Versioning tool | [Release Please](https://github.com/googleapis/release-please) — reads Conventional Commits |
-| Git tags | `v2.0.0` (Official Release — 2026-09-21) |
-| NuGet packages | 16 packages configured for publishing via OIDC Trusted Publishing |
+| Git tags | `v2.0.0` (published NuGet.org baseline — 2026-09-21); `v3.0.0` prepared via `.release-please-config.json` |
+| NuGet packages | All 17 packages configured for publishing via OIDC Trusted Publishing |
 | Pre-release detection | `contains(version, '-')` → `prerelease: true` in GitHub Release |
 | Skip-duplicate | `--skip-duplicate` on `dotnet nuget push` |
 
@@ -371,9 +369,9 @@ Short-lived branches (`feature/*`, `bugfix/*`, `docs/*`) are merged to `develop`
 flowchart LR
     Commit["Conventional Commit\n(feat:, fix:, etc.)"] --> RPR["Release Please\nOpens/Updates Release PR"]
     RPR --> Merge["Maintainer\nmerges Release PR"]
-    Merge --> Tag["Release Please\ncreates tag v2.0.0"]
+    Merge --> Tag["Release Please\ncreates tag vX.Y.Z"]
     Tag --> Dispatch["workflow_dispatch\ntriggers publish.yml"]
-    Dispatch --> Pack["dotnet pack\n16 packages"]
+    Dispatch --> Pack["dotnet pack\n17 packages"]
     Pack --> Attest["Sigstore Attestation"]
     Attest --> Push["NuGet OIDC push"]
     Push --> GitHubRelease["GitHub Release\ncreated"]
@@ -385,9 +383,9 @@ flowchart LR
 
 | Mechanism | Status | Source |
 |-----------|--------|--------|
-| Strong Name Signing | ✅ Configured | `publish.yml` — `SNK_KEY` secret, decoded ephemerally |
+| Strong Name Signing | ✅ Configured | `publish.yml` — `SNK_KEY` secret, decoded ephemerally (`PublicSign=false`) |
 | NuGet Trusted Publishing (OIDC) | ✅ Configured | `publish.yml` — `NuGet/login@v1`, no static API key |
-| Sigstore Provenance Attestation | ✅ Configured | `publish.yml` — `actions/attest-build-provenance@v2` on all `.nupkg` |
+| Sigstore Provenance Attestation | ✅ Configured | `publish.yml` — `actions/attest-build-provenance@v4` on all `.nupkg` |
 | Mutation Quality Gate at Publish | ✅ Configured | `publish.yml` — `scripts/verify-mutation-gate.js`, break ≥ 95% |
 | Central Package Management | ✅ Active | `Directory.Packages.props` — all dependencies version-pinned |
 | Dependabot | ✅ Active | `.github/dependabot.yml` — weekly NuGet + GitHub Actions |

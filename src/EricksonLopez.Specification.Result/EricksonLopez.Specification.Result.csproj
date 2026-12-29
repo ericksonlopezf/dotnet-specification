@@ -1,11 +1,11 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <TargetFrameworks>net8.0;net9.0;net10.0</TargetFrameworks>
-    <Nullable>enable</Nullable>
-    <IsAotCompatible>true</IsAotCompatible>
+    <AssemblyName>EricksonLopez.Specification.Result</AssemblyName>
+    <RootNamespace>EricksonLopez.Specification.Result</RootNamespace>
+    <PackageId>EricksonLopez.Specification.Result</PackageId>
+    <Description>Result pattern integration for EricksonLopez.Specification. Bridges IReadRepository&lt;T&gt; and QuerySpec&lt;T&gt; with EricksonLopez.Result for explicit NotFound, Conflict, and Database error handling.</Description>
     <PackageTags>$(CommonPackageTags);result-pattern;railway-oriented-programming;functional-programming;error-handling;repository-pattern;native-aot</PackageTags>
-    <GenerateDocumentationFile>true</GenerateDocumentationFile>
   </PropertyGroup>
 
   <ItemGroup>

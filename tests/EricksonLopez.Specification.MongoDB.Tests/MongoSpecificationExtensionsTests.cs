@@ -94,7 +94,7 @@ public sealed class MongoSpecificationExtensionsTests
     }
 
     [Fact]
-    public async Task FindAsync_ExecutesFindFluentAndReturnsDocumentList()
+    public async Task FindAsync_ValidQuerySpec_ExecutesFindFluentAndReturnsDocumentList()
     {
         var cursor = Substitute.For<IAsyncCursor<TestDocument>>();
         var docs = new List<TestDocument>
@@ -125,7 +125,7 @@ public sealed class MongoSpecificationExtensionsTests
     }
 
     [Fact]
-    public async Task FirstOrDefaultAsync_ExecutesFindFluentAndReturnsFirstDocument()
+    public async Task FirstOrDefaultAsync_ValidQuerySpec_ExecutesFindFluentAndReturnsFirstDocument()
     {
         var cursor = Substitute.For<IAsyncCursor<TestDocument>>();
         var docs = new List<TestDocument>

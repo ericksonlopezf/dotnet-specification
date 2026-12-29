@@ -1,28 +1,27 @@
 // Copyright © Erickson Lopez. MIT License.
 using System;
+using System.Collections.Generic;
+using System.Diagnostics.CodeAnalysis;
 using System.Linq;
 using System.Linq.Expressions;
-using System.Runtime.CompilerServices;
+using System.Reflection;
 
 namespace EricksonLopez.Specification;
 
 /// <summary>
-/// Calculates stable structural hashes for expression trees to support caching.
+/// Calculates stable, immutable structural hashes for expression trees using lexical De Bruijn parameter coordinates.
 /// </summary>
-/// <remarks>
-/// <para>
-/// Two expressions with the same structural form and constants will produce the same hash.
-/// This hash is used to key compiled delegate caches and SQL query plan caches.
-/// </para>
-/// </remarks>
-public static class ExpressionHasher
+internal static class ExpressionHasher
 {
+    private const int NullValueSentinel = unchecked((int)0x9E3779B9);
+    private const int NullNodeSentinel = unchecked((int)0x85EBCA6B);
+
     /// <summary>
     /// Calculates a structural hash for the specified expression.
     /// </summary>
     /// <param name="expression">The expression to hash.</param>
     /// <returns>A hash code representing the structural identity of the expression.</returns>
-    /// <exception cref="ArgumentNullException"><paramref name="expression"/> is <see langword="null"/></exception>
+    /// <exception cref="ArgumentNullException"><paramref name="expression"/> is <see langword="null"/>.</exception>
     public static int ComputeHash(Expression expression)
     {
         ArgumentNullException.ThrowIfNull(expression);
@@ -34,6 +33,7 @@ public static class ExpressionHasher
     private sealed class HashVisitor : ExpressionVisitor
     {
         private const int MaxDepth = 512;
+        private readonly List<ParameterExpression> _boundParameters = [];
         private int _depth;
         private HashCode _hash;
 
@@ -42,20 +42,20 @@ public static class ExpressionHasher
         public override Expression? Visit(Expression? node)
         {
             if (++_depth > MaxDepth)
+            {
                 throw new InvalidOperationException($"Expression tree exceeds maximum supported hashing depth of {MaxDepth}.");
+            }
 
             try
             {
                 if (node is null)
                 {
-                    // Stryker disable once Statement : Hash collision for missing nodes is astronomically unlikely
-                    _hash.Add(0);
+                    _hash.Add(NullNodeSentinel);
                     return null;
                 }
 
                 _hash.Add((int)node.NodeType);
-                // Stryker disable once Statement : Node types usually disambiguate anyway
-                _hash.Add(node.Type.GetHashCode());
+                _hash.Add(node.Type);
 
                 return base.Visit(node);
             }
@@ -65,59 +65,134 @@ public static class ExpressionHasher
             }
         }
 
+        protected override Expression VisitLambda<T>(Expression<T> node)
+        {
+            _hash.Add(node.Parameters.Count);
+            int startCount = _boundParameters.Count;
+            for (int i = 0; i < node.Parameters.Count; i++)
+            {
+                var p = node.Parameters[i];
+                _hash.Add(p.Type);
+                _hash.Add(p.IsByRef);
+                _boundParameters.Add(p);
+            }
+
+            try
+            {
+                Visit(node.Body);
+            }
+            finally
+            {
+                _boundParameters.RemoveRange(startCount, node.Parameters.Count);
+            }
+
+            return node;
+        }
+
         protected override Expression VisitConstant(ConstantExpression node)
         {
-            _hash.Add(node.Value?.GetHashCode() ?? 0);
+            if (node.Value is null)
+            {
+                _hash.Add(NullValueSentinel);
+            }
+            else if (ClosureConstantExtractor.IsExtractableRootType(node.Value.GetType()))
+            {
+                HashClosure(node.Value, node.Value.GetType());
+            }
+            else
+            {
+                _hash.Add(node.Value);
+            }
+
             return node;
+        }
+
+        [UnconditionalSuppressMessage("Trimming", "IL2070",
+            Justification = "Compiler-generated display classes and Specification subclasses preserve captured state fields.")]
+        private void HashClosure(object closure, Type type, HashSet<object>? visited = null)
+        {
+            visited ??= new HashSet<object>(ReferenceEqualityComparer.Instance);
+            if (!visited.Add(closure))
+            {
+                return;
+            }
+
+            _hash.Add(type.FullName);
+            var fields = type.GetFields(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)
+                             .OrderBy(f => f.Name, StringComparer.Ordinal);
+
+            foreach (var field in fields)
+            {
+                if (field.FieldType.IsGenericType && field.FieldType.GetGenericTypeDefinition() == typeof(Lazy<>))
+                {
+                    continue;
+                }
+
+                if (typeof(Delegate).IsAssignableFrom(field.FieldType))
+                {
+                    continue;
+                }
+
+                _hash.Add(field.Name, StringComparer.Ordinal);
+                var val = field.GetValue(closure);
+                if (val is null)
+                {
+                    _hash.Add(NullValueSentinel);
+                }
+                else if (ClosureConstantExtractor.IsExtractableRootType(val.GetType()))
+                {
+                    HashClosure(val, val.GetType(), visited);
+                }
+                else
+                {
+                    _hash.Add(val);
+                }
+            }
         }
 
         protected override Expression VisitMember(MemberExpression node)
         {
-            _hash.Add(node.Member.GetHashCode());
-            if (node.Expression is null)
-            {
-                var val = GetStaticMemberValue(node.Member);
-                _hash.Add(val?.GetHashCode() ?? 0);
-            }
+            _hash.Add(node.Member);
             return base.VisitMember(node);
-        }
-
-        private static object? GetStaticMemberValue(System.Reflection.MemberInfo member)
-        {
-            if (member is System.Reflection.PropertyInfo pi && (pi.GetMethod?.IsStatic ?? false))
-                return pi.GetValue(null);
-            if (member is System.Reflection.FieldInfo fi && fi.IsStatic)
-                return fi.GetValue(null);
-            return null;
         }
 
         protected override Expression VisitMethodCall(MethodCallExpression node)
         {
-            _hash.Add(node.Method.GetHashCode());
+            _hash.Add(node.Method);
             return base.VisitMethodCall(node);
         }
 
         protected override Expression VisitParameter(ParameterExpression node)
         {
-            // Parameters are identified by their type, not their name,
-            // so that structurally equivalent expressions with different parameter names hash the same.
-            // Stryker disable once Statement : Parameter type is already hashed in base Visit, this is just extra salt
-            _hash.Add(node.Type.GetHashCode());
+            _hash.Add(node.IsByRef);
+            for (int i = _boundParameters.Count - 1; i >= 0; i--)
+            {
+                if (ReferenceEquals(_boundParameters[i], node))
+                {
+                    _hash.Add(i);
+                    return node;
+                }
+            }
+
+            _hash.Add(-1);
+            _hash.Add(node.Name, StringComparer.Ordinal);
             return node;
         }
 
         protected override Expression VisitBinary(BinaryExpression node)
         {
-            _hash.Add(node.Method?.GetHashCode() ?? 0);
+            _hash.Add(node.Method);
+            _hash.Add(node.IsLifted);
+            _hash.Add(node.IsLiftedToNull);
             return base.VisitBinary(node);
         }
 
         protected override Expression VisitUnary(UnaryExpression node)
         {
-            _hash.Add(node.Method?.GetHashCode() ?? 0);
+            _hash.Add(node.Method);
+            _hash.Add(node.IsLifted);
+            _hash.Add(node.IsLiftedToNull);
             return base.VisitUnary(node);
         }
     }
 }
-
-

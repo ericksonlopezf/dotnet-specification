@@ -16,6 +16,7 @@ internal sealed class FakeDbConnection : DbConnection
     public FakeDbCommand? LastCommand { get; private set; }
     public List<Dictionary<string, object?>> DataReaderRows { get; set; } = [];
     public object? ScalarResult { get; set; }
+    public bool YieldOnAsync { get; set; }
 
     private ConnectionState _state = ConnectionState.Open;
     public override ConnectionState State => _state;
@@ -90,12 +91,16 @@ internal sealed class FakeDbCommand : DbCommand
     }
 
     public override object? ExecuteScalar() => _connection.ScalarResult;
-    public override Task<object?> ExecuteScalarAsync(CancellationToken cancellationToken)
+    public override async Task<object?> ExecuteScalarAsync(CancellationToken cancellationToken)
     {
         LastCancellationToken = cancellationToken;
-        if (cancellationToken.IsCancellationRequested)
-            return Task.FromCanceled<object?>(cancellationToken);
-        return Task.FromResult(_connection.ScalarResult);
+        cancellationToken.ThrowIfCancellationRequested();
+        if (_connection.YieldOnAsync)
+        {
+            await Task.Delay(1, cancellationToken).ConfigureAwait(false);
+        }
+
+        return _connection.ScalarResult;
     }
 
     public override void Prepare() { }

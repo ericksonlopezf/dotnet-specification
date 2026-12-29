@@ -4,12 +4,11 @@
     <AssemblyName>EricksonLopez.Specification.PostgreSql</AssemblyName>
     <RootNamespace>EricksonLopez.Specification.PostgreSql</RootNamespace>
     <PackageId>EricksonLopez.Specification.PostgreSql</PackageId>
-    <Description>PostgreSQL dialect for EricksonLopez.Specification. Translates QueryModel to PostgreSQL-compatible SQL (LIMIT/OFFSET, ILIKE, $n parameters, etc.).</Description>
-    <PackageTags>$(CommonPackageTags);postgresql;postgres;npgsql;sql-dialect;rdbms;sql;native-aot</PackageTags>
+    <Description>PostgreSQL dialect for EricksonLopez.Specification. Translates QueryModel to PostgreSQL-compatible SQL (LIMIT/OFFSET, ILIKE, @parameters, = ANY(@p), full-text search).</Description>
+    <PackageTags>$(CommonPackageTags);specification;postgresql;sql-dialect;rdbms;sql;native-aot</PackageTags>
   </PropertyGroup>
 
   <ItemGroup>
-    <Compile Remove="Class1.cs" />
     <ProjectReference Include="..\EricksonLopez.Specification.Sql\EricksonLopez.Specification.Sql.csproj" />
   </ItemGroup>
 

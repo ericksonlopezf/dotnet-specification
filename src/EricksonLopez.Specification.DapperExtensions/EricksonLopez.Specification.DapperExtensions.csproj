@@ -1,15 +1,23 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <Description>DapperExtensions integration for EricksonLopez.Specification. Enables executing domain specifications over IDbConnection and IUnitOfWork.</Description>
-    <PackageTags>$(CommonPackageTags);dapper;dapper-extensions;micro-orm;unit-of-work;repository-pattern;data-access;native-aot</PackageTags>
+    <AssemblyName>EricksonLopez.Specification.DapperExtensions</AssemblyName>
+    <RootNamespace>EricksonLopez.Specification.DapperExtensions</RootNamespace>
+    <PackageId>EricksonLopez.Specification.DapperExtensions</PackageId>
+    <Description>DapperExtensions integration for EricksonLopez.Specification. Enables executing domain specifications over canonical EricksonLopez.DapperExtensions IUnitOfWork transactions.</Description>
+    <PackageTags>$(CommonPackageTags);dapper;dapper-extensions;micro-orm;unit-of-work;repository-pattern;data-access</PackageTags>
+    <!-- EX-AOT-PARTIAL: Dapper & EricksonLopez.DapperExtensions use runtime reflection internally -->
+    <IsAotCompatible>false</IsAotCompatible>
+    <EnableTrimAnalyzer>false</EnableTrimAnalyzer>
   </PropertyGroup>
 
   <ItemGroup>
     <ProjectReference Include="..\EricksonLopez.Specification\EricksonLopez.Specification.csproj" />
     <ProjectReference Include="..\EricksonLopez.Specification.Sql\EricksonLopez.Specification.Sql.csproj" />
+    <ProjectReference Include="..\EricksonLopez.Specification.Dapper\EricksonLopez.Specification.Dapper.csproj" />
   </ItemGroup>
 
   <ItemGroup>
     <PackageReference Include="Dapper" />
+    <PackageReference Include="EricksonLopez.DapperExtensions" />
   </ItemGroup>
 </Project>

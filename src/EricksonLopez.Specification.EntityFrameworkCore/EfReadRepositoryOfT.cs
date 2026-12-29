@@ -25,7 +25,7 @@ public class EfReadRepository<
     /// </summary>
     /// <param name="dbContext">The database context.</param>
     /// <param name="evaluator">The optional specification evaluator.</param>
-    /// <exception cref="ArgumentNullException"><paramref name="dbContext"/> is <see langword="null"/></exception>
+    /// <exception cref="ArgumentNullException"><paramref name="dbContext"/> is <see langword="null"/>.</exception>
     public EfReadRepository(DbContext dbContext, ISpecificationEvaluator? evaluator = null)
         : base(dbContext, evaluator)
     {

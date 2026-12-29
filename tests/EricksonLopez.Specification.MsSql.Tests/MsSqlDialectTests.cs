@@ -13,7 +13,7 @@ public sealed class MsSqlDialectTests
     private readonly MsSqlDialect _dialect = MsSqlDialect.Default;
 
     [Fact]
-    public void DialectProperties_ReturnExpectedValues()
+    public void DialectProperties_DefaultInstance_ReturnExpectedValues()
     {
         _dialect.DialectName.Should().Be("SQL Server");
         _dialect.ParameterPrefix.Should().Be("@");
@@ -23,7 +23,7 @@ public sealed class MsSqlDialectTests
     [InlineData("customers", "[customers]")]
     [InlineData("order_items", "[order_items]")]
     [InlineData("table]name", "[table]]name]")]
-    public void QuoteIdentifier_QuotesWithSquareBrackets(string input, string expected)
+    public void QuoteIdentifier_ValidIdentifier_QuotesWithSquareBrackets(string input, string expected)
     {
         _dialect.QuoteIdentifier(input).Should().Be(expected);
     }
@@ -300,7 +300,7 @@ public sealed class MsSqlDialectTests
     }
 
     [Fact]
-    public void Render_ComplexTreeWithAndOrNot()
+    public void Render_ComplexTreeWithAndOrNot_GeneratesExpectedSql()
     {
         var left = new BinaryPredicateNode("is_active", SqlBinaryOperator.Equal, "p1");
         var right = new BinaryPredicateNode("is_vip", SqlBinaryOperator.Equal, "p2");
@@ -575,16 +575,17 @@ public sealed class MsSqlDialectTests
     }
 
     [Fact]
-    public void Render_RawPredicateNode_RendersDirectSql()
+    public void RawPredicateNode_IsDeleted_AndColumnComparisonRendersQuotedIdentifiers()
     {
+        typeof(SqlPredicateNode).Assembly.GetType("EricksonLopez.Specification.Sql.RawPredicateNode").Should().BeNull();
         var model = new QueryModel
         {
             TableName = "products",
-            Filters = [new RawPredicateNode("EXISTS (SELECT 1 FROM Other)")]
+            Filters = [new ColumnComparisonPredicateNode("price", SqlBinaryOperator.GreaterThan, "cost")]
         };
 
         var query = _dialect.Render(model);
-        query.Sql.Should().Be("SELECT * FROM [products] WHERE EXISTS (SELECT 1 FROM Other)");
+        query.Sql.Should().Be("SELECT * FROM [products] WHERE [price] > [cost]");
     }
 
     [Fact]
@@ -638,6 +639,132 @@ public sealed class MsSqlDialectTests
         var act = () => _dialect.Render(model);
         act.Should().Throw<NotSupportedException>()
             .WithMessage("*Operator '999' is not supported by SQL Server dialect.*");
+    }
+
+    [Fact]
+    public void QuoteIdentifier_WithNullByte_ThrowsArgumentException()
+    {
+        var act = () => _dialect.QuoteIdentifier("bad\0col");
+
+        act.Should().Throw<ArgumentException>();
+    }
+
+    [Fact]
+    public void Render_FullTextPhraseNormalization_QuotesWhitespacePhrasesAcrossBooleanTree()
+    {
+        var model = new QueryModel
+        {
+            TableName = "articles",
+            Filters =
+            [
+                new AndPredicateNode(
+                    new FullTextPredicateNode("title", "pPhrase"),
+                    new OrPredicateNode(
+                        new FullTextPredicateNode("subtitle", "pOrLeft"),
+                        new NotPredicateNode(new FullTextPredicateNode("body", "pSingleQuote")))),
+                new FullTextPredicateNode("summary", "pAlreadyQuoted"),
+                new FullTextPredicateNode("tags", "pEmptyQuotes"),
+                new FullTextPredicateNode("author", "pSingleWord"),
+                new FullTextPredicateNode("notes", "pUnclosedQuote"),
+                new FullTextPredicateNode("caption", "pTrailingQuote")
+            ],
+            Parameters =
+            [
+                new SqlParameter("pPhrase", "sql \"server\" search"),
+                new SqlParameter("pOrLeft", "two words"),
+                new SqlParameter("pSingleQuote", "\" "),
+                new SqlParameter("pAlreadyQuoted", "\"already quoted\""),
+                new SqlParameter("pEmptyQuotes", "\"\""),
+                new SqlParameter("pSingleWord", "database"),
+                new SqlParameter("pUnclosedQuote", "\"a b"),
+                new SqlParameter("pTrailingQuote", "a b\"")
+            ]
+        };
+
+        var query = _dialect.Render(model);
+
+        query.Sql.Should().Contain("CONTAINS([subtitle], @pOrLeft)");
+        query.Parameters["pPhrase"].Should().Be("\"sql \"\"server\"\" search\"");
+        query.Parameters["pOrLeft"].Should().Be("\"two words\"");
+        query.Parameters["pSingleQuote"].Should().Be("\"\"\" \"");
+        query.Parameters["pAlreadyQuoted"].Should().Be("\"already quoted\"");
+        query.Parameters["pEmptyQuotes"].Should().Be("\"\"");
+        query.Parameters["pSingleWord"].Should().Be("database");
+        query.Parameters["pUnclosedQuote"].Should().Be("\"\"\"a b\"");
+        query.Parameters["pTrailingQuote"].Should().Be("\"a b\"\"\"");
+    }
+
+    [Fact]
+    public void Render_FullTextMissingOrEmptyParameters_LeavesParametersUntouched()
+    {
+        var model = new QueryModel
+        {
+            TableName = "articles",
+            Filters = [new FullTextPredicateNode("body", "p1")],
+            Parameters = []
+        };
+
+        var query = _dialect.Render(model);
+
+        query.Sql.Should().Be("SELECT * FROM [articles] WHERE CONTAINS([body], @p1)");
+        query.Parameters.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Render_ExistsQueryType_WithAndWithoutTakeAndSkip_GeneratesValidTop()
+    {
+        var withTakeOnly = _dialect.Render(new QueryModel { TableName = "T", QueryType = SqlQueryType.Exists, Take = 1 });
+        var withTakeAndSkip = _dialect.Render(new QueryModel { TableName = "T", QueryType = SqlQueryType.Exists, Take = 1, Skip = 5 });
+        var withoutTake = _dialect.Render(new QueryModel { TableName = "T", QueryType = SqlQueryType.Exists });
+
+        withTakeOnly.Sql.Should().Be("SELECT TOP (@_take) 1 FROM [T]");
+        withTakeAndSkip.Sql.Should().StartWith("SELECT 1 FROM [T]");
+        withoutTake.Sql.Should().Be("SELECT 1 FROM [T]");
+    }
+
+    [Fact]
+    public void Render_DistinctWithSkipAndNoOrders_EmitsOrderByOne()
+    {
+        var model = new QueryModel
+        {
+            TableName = "T",
+            IsDistinct = true,
+            Skip = 10
+        };
+
+        var query = _dialect.Render(model);
+
+        query.Sql.Should().Be("SELECT DISTINCT * FROM [T] ORDER BY 1 OFFSET @_skip ROWS");
+    }
+
+    [Fact]
+    public void ProtectedOverrides_NullAndNulGuards_EnforceContracts()
+    {
+        const System.Reflection.BindingFlags flags = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+        var normParams = typeof(MsSqlDialect).GetMethod("NormalizeModelParameters", flags)!;
+        var renderSelect = typeof(MsSqlDialect).GetMethod("RenderSelectClause", flags)!;
+        var renderPagination = typeof(MsSqlDialect).GetMethod("RenderPagination", flags)!;
+        var renderFt = typeof(MsSqlDialect).GetMethod("RenderFullTextPredicate", flags)!;
+
+        var sb = new System.Text.StringBuilder();
+        var model = new QueryModel { TableName = "T" };
+        var parameters = new Dictionary<string, object?>();
+        var validFt = new FullTextPredicateNode("col", "p1");
+
+        ((Action)(() => normParams.Invoke(_dialect, [null, parameters]))).Should().Throw<System.Reflection.TargetInvocationException>().WithInnerException<ArgumentNullException>();
+        ((Action)(() => normParams.Invoke(_dialect, [model, null]))).Should().Throw<System.Reflection.TargetInvocationException>().WithInnerException<ArgumentNullException>();
+
+        ((Action)(() => renderSelect.Invoke(_dialect, [null, model, parameters]))).Should().Throw<System.Reflection.TargetInvocationException>().WithInnerException<ArgumentNullException>();
+        ((Action)(() => renderSelect.Invoke(_dialect, [sb, null, parameters]))).Should().Throw<System.Reflection.TargetInvocationException>().WithInnerException<ArgumentNullException>();
+        ((Action)(() => renderSelect.Invoke(_dialect, [sb, model, null]))).Should().Throw<System.Reflection.TargetInvocationException>().WithInnerException<ArgumentNullException>();
+
+        ((Action)(() => renderPagination.Invoke(_dialect, [null, model, parameters]))).Should().Throw<System.Reflection.TargetInvocationException>().WithInnerException<ArgumentNullException>();
+        ((Action)(() => renderPagination.Invoke(_dialect, [sb, null, parameters]))).Should().Throw<System.Reflection.TargetInvocationException>().WithInnerException<ArgumentNullException>();
+        ((Action)(() => renderPagination.Invoke(_dialect, [sb, model, null]))).Should().Throw<System.Reflection.TargetInvocationException>().WithInnerException<ArgumentNullException>();
+
+        ((Action)(() => renderFt.Invoke(_dialect, [null, validFt]))).Should().Throw<System.Reflection.TargetInvocationException>().WithInnerException<ArgumentNullException>();
+        ((Action)(() => renderFt.Invoke(_dialect, [sb, null]))).Should().Throw<System.Reflection.TargetInvocationException>().WithInnerException<ArgumentNullException>();
+        ((Action)(() => renderFt.Invoke(_dialect, [sb, new FullTextPredicateNode("bad\0col", "p1")]))).Should().Throw<System.Reflection.TargetInvocationException>().WithInnerException<ArgumentException>().Which.ParamName.Should().Be("fullText");
     }
 
     private sealed record CustomUnknownSqlPredicateNode : SqlPredicateNode;

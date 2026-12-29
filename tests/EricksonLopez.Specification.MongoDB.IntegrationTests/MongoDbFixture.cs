@@ -30,6 +30,8 @@ public sealed class MongoDbFixture : IAsyncLifetime
             return;
         }
 
+        bool isCi = string.Equals(Environment.GetEnvironmentVariable("CI"), "true", StringComparison.OrdinalIgnoreCase);
+
         var envConn = Environment.GetEnvironmentVariable("SPEC_INTEGRATION_MONGO_CONNSTR");
         if (!string.IsNullOrWhiteSpace(envConn))
         {
@@ -59,8 +61,13 @@ public sealed class MongoDbFixture : IAsyncLifetime
                     await _mongoDbContainer.StartAsync().ConfigureAwait(false);
                     _connectionString = _mongoDbContainer.GetConnectionString();
                 }
-                catch
+                catch (Exception ex)
                 {
+                    if (isCi)
+                    {
+                        throw new InvalidOperationException("MongoDB integration container failed to start in CI.", ex);
+                    }
+
                     IsAvailable = false;
                     return;
                 }
@@ -73,8 +80,13 @@ public sealed class MongoDbFixture : IAsyncLifetime
             await client.ListDatabaseNamesAsync().ConfigureAwait(false);
             IsAvailable = true;
         }
-        catch
+        catch (Exception ex)
         {
+            if (isCi)
+            {
+                throw new InvalidOperationException("MongoDB integration connection check failed in CI.", ex);
+            }
+
             IsAvailable = false;
         }
     }

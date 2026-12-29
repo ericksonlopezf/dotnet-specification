@@ -1,4 +1,4 @@
-# Level 00: Architectural Introduction & Mental Model
+﻿# Level 00: Architectural Introduction & Mental Model
 
 ## 1. Overview & Problem Statement
 The Specification Pattern encapsulates domain logic predicates into reusable, combinable business rules. However, legacy specification implementations suffer from:
@@ -9,7 +9,7 @@ The Specification Pattern encapsulates domain logic predicates into reusable, co
 `EricksonLopez.Specification` solves these challenges with a **High-Performance, Zero-Reflection Specification Engine**:
 - **Compiled Query Reusability**: Pre-compiled and cached predicate evaluators.
 - **100% Native AOT Compatible**: Native LINQ-compatible evaluators that execute safely under IL trimming.
-- **Seamless Provider Adapters**: First-class evaluators for In-Memory collections, EF Core, Dapper, and SQL Builders.
+- **Provider Adapters**: First-class evaluators for In-Memory collections, EF Core, Dapper, and SQL Builders.
 
 ---
 
@@ -17,11 +17,11 @@ The Specification Pattern encapsulates domain logic predicates into reusable, co
 
 ```mermaid
 graph TD
-    Spec[Domain Specification<T>] --> Combinator[Bitwise & Logical Combinators And/Or/Not]
-    Combinator --> Evaluator[Pure Specification Evaluator]
-    Evaluator -->|In-Memory| InMemoryEval[Span/IEnumerable Fast Evaluator]
-    Evaluator -->|EF Core| EfEval[IQueryable Expression Visitor]
-    Evaluator -->|Dapper / SqlBuilder| SqlEval[Dynamic SQL Parameterized Predicate]
+    Spec["Domain Specification&lt;T&gt;"] --> Combinator["Bitwise & Logical Combinators (And / Or / Not)"]
+    Combinator --> Evaluator["Pure Specification Evaluator"]
+    Evaluator -->|"In-Memory"| InMemoryEval["Span / IEnumerable Fast Evaluator"]
+    Evaluator -->|"EF Core"| EfEval["IQueryable Expression Visitor"]
+    Evaluator -->|"Dapper / ADO.NET"| SqlEval["Dynamic SQL Parameterized Predicate"]
 ```
 
 ---

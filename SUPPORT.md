@@ -19,12 +19,15 @@ Before opening an issue, please check the existing documentation:
 | [README.md](README.md) | Quick start and package overview |
 | [Cookbook](docs/cookbook.md) | Copy-paste recipes for common scenarios |
 | [System Overview](docs/system-overview.md) | Architecture and design principles |
-| [Public API Surface](docs/public-api-surface.md) | Complete API reference |
+| [API Reference](docs/api-reference.md) | Detailed public API contracts |
 | [AOT Guide](docs/aot.md) | NativeAOT compatibility and guidance |
-| [Performance Guide](docs/performance-guide.md) | Performance tiers and optimization |
+| [Performance Guide](docs/performance.md) | Performance tiers, allocations, and optimization |
+| [Verified Benchmarks](docs/benchmarks.md) | BenchmarkDotNet measurements |
+| [Troubleshooting](docs/troubleshooting.md) | Common errors, analyzer warnings, and fixes |
+| [FAQ](docs/faq.md) | Frequently asked architectural questions |
 | [Migration from Ardalis](docs/migration-from-ardalis.md) | Step-by-step migration guide |
 | [Best Practices](docs/best-practices.md) | Patterns, anti-patterns, and when to use Specifications |
-| [Architecture Decision Records](docs/adr/README.md) | ADR index and design choices |
+| [Architecture Decision Records](docs/adr/readme.md) | ADR index and design choices |
 
 ---
 
@@ -34,7 +37,7 @@ Please use the [Bug Report template](.github/ISSUE_TEMPLATE/bug-report.md) and i
 
 - **Library version** (NuGet package version or commit SHA)
 - **Target framework** (e.g., `net10.0`)
-- **Infrastructure** (e.g., EF Core 8, Dapper 2.1, PostgreSQL 15)
+- **Infrastructure** (e.g., EF Core 10, Dapper 2.1, PostgreSQL 16)
 - **Minimal reproduction** — a small code snippet demonstrating the issue
 - **Expected vs actual behavior**
 - **Generated SQL** (if relevant)

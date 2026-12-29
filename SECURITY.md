@@ -6,11 +6,11 @@ Only the current major release line is actively supported with security updates.
 
 | Version | Supported | Notes |
 |---------|-----------|-------|
-| 2.0.x   | ✅        | Current active stable release line (`VersionPrefix=2.0.0` in `Directory.Build.props`) |
-| 1.0.x   | ⚠️        | Prior release line; critical security patches only |
-| < 1.0   | ❌        | Pre-release iterations are not supported |
+| 3.0.x   | ✅        | Current active release line (`VersionPrefix=3.0.0`, pure `.NET 10 LTS` in `Directory.Build.props`) |
+| 2.0.x   | ⚠️        | Prior release line; critical security patches only |
+| < 2.0   | ❌        | Legacy iterations are not supported |
 
-> **Note**: `v2.0.0` is the active release line (released 2026-09-21). Automated releases and patch versioning are managed via Release Please (`.release-please-manifest.json`).
+> **Note**: `v3.0.0` is the active `.NET 10 LTS` release line. Automated releases and patch versioning are managed via Release Please (`.release-please-manifest.json`).
 
 ---
 
@@ -33,16 +33,19 @@ The following supply chain security mechanisms are configured and active:
 
 | Mechanism | Status | Source |
 |-----------|--------|--------|
-| Strong Name Signing | ✅ Configured | `publish.yml` / `Directory.Build.props` — `EricksonLopez.snk` signing key, with ephemeral CI decoding from `SNK_KEY` |
+| Strong Name Signing | ✅ Configured | `publish.yml` / `Directory.Build.props` — `EricksonLopez.snk` (`PublicSign=true` locally; `PublicSign=false` in CI with `SNK_KEY`) |
 | NuGet Trusted Publishing (OIDC) | ✅ Configured | `publish.yml` — `NuGet/login@v1` action, no static API key required |
-| Sigstore Provenance Attestation | ✅ Configured | `publish.yml` — `actions/attest-build-provenance@v2` on all `.nupkg` files |
+| Sigstore Provenance Attestation | ✅ Configured | `publish.yml` — `actions/attest-build-provenance@v4` on all `.nupkg` files |
+| NuGet Vulnerability Auditing | ✅ Enforced | `Directory.Build.props` — `NuGetAudit=true`, `NuGetAuditMode=all`, `NuGetAuditLevel=low` |
 | Central Package Management (CPM) | ✅ Active | All versions pinned in `Directory.Packages.props` |
 | Dependabot | ✅ Active | `.github/dependabot.yml` — weekly NuGet + GitHub Actions scanning |
 | Mutation Quality Gate | ✅ Active | `publish.yml` calls `verify-mutation-gate.js`; break threshold ≥ 95% |
 
 ### Strong Name Key Recovery
 
-Assembly signing is enforced across all shipping assemblies via `Directory.Build.props`. In local development, the assembly is signed using `EricksonLopez.snk`. In GitHub Actions CI/CD pipelines, the key is securely restored from the repository secret `SNK_KEY` (base64-encoded) to guarantee build authenticity and prevent key tampering.
+Assembly signing is enforced across all shipping assemblies via `Directory.Build.props`. In local development and OSS PRs, assemblies are public-signed (`<PublicSign>true</PublicSign>`) using the tracked `EricksonLopez.snk` artifact (which currently retains a legacy 596-byte `RSA2` key pair until owner rotation). In official release pipelines (`publish.yml`), `PublicSign` is overridden to `false` and the signing key is restored ephemerally from the repository secret `SNK_KEY` (base64-encoded) for full Strong-Name signing, then shredded immediately after publishing.
+
+> **Owner Key-Rotation Action**: Planned key-hygiene hardening—replacing the tracked 596-byte `RSA2` `EricksonLopez.snk` artifact with a 160-byte `RSA1` public-only key blob (`sn -p`), rotating `SNK_KEY` in CI secrets, and scrubbing Git history—is tracked as a dedicated repository-owner key-rotation operation.
 
 ### NuGet Trusted Publishing (OIDC)
 
@@ -50,7 +53,11 @@ Packages are published to NuGet.org using OpenID Connect (OIDC) federated identi
 
 ### Sigstore Provenance Attestation
 
-Every `.nupkg` file produced by the publish workflow receives a Sigstore-signed SLSA provenance attestation via `actions/attest-build-provenance@v2`. This attestation is published to GitHub's attestation store and can be verified by consumers.
+Every `.nupkg` file produced by the publish workflow receives a Sigstore-signed SLSA provenance attestation via `actions/attest-build-provenance` on all `.nupkg` files. Consumers can verify provenance locally via GitHub CLI:
+
+```bash
+gh attestation verify ./EricksonLopez.Specification.<version>.nupkg --owner ericksonlopezf
+```
 
 ### Mutation Testing Quality Gate at Publish
 
@@ -66,11 +73,11 @@ Key runtime dependencies:
 
 | Package | Pinned Version |
 |---------|---------------|
-| `Dapper` | 2.1.79 |
-| `Dapper.AOT` | 1.0.52 |
+| `Dapper` | 2.1.89 |
+| `Dapper.AOT` | 1.1.0 |
 | `Npgsql` | 10.0.3 |
-| `Microsoft.EntityFrameworkCore` | 9.0.2 |
-| `MongoDB.Driver` | 3.11.1 |
+| `Microsoft.EntityFrameworkCore` | 10.0.12 |
+| `MongoDB.Driver` | 3.12.0 |
 | `OpenTelemetry.Api` | 1.10.0 |
 
 ---
@@ -79,19 +86,18 @@ Key runtime dependencies:
 
 ### SQL Transpiler (`EricksonLopez.Specification.Sql`)
 
-The translation engine generates parameterized SQL **only**. It does not concatenate raw user-provided values into SQL strings. All dynamic values are emitted as named parameters (e.g., `@p0`, `$1`, `:p0`) and bound via Dapper's `DynamicParameters` or equivalent.
+The translation engine generates parameterized SQL **only**. It does not concatenate raw user-provided values into SQL strings. All dynamic values are emitted as named parameters (e.g., `@p1`, `:p1`) and bound via Dapper's `DynamicParameters` or `SqlConnectionExtensions`. Additionally, `SqlDialectBase` and `QuerySpecTranslator<T>` reject embedded NUL (`\0`) characters in table names, schema names, column identifiers, and query tags (`ArgumentException`), escape LIKE wildcards (`%`, `_`, `\`), and `FullTextPredicateNode.ValidateLanguageIdentifier` strictly enforces `[A-Za-z_][A-Za-z0-9_]*`.
 
 **This is a critical security boundary.** If you encounter an edge case where a value is concatenated directly into a SQL string by any dialect class, that is a **critical security vulnerability** and must be reported immediately via the private disclosure process above.
 
-### Expression Engine
+### Expression Engine & Interpreter Sandbox
 
-`Specification<T>` constructs C# `Expression<Func<T,bool>>` trees. These trees are:
+`Specification<T>` constructs C# `Expression<Func<T, bool>>` trees. These trees are:
 
-- **Immutable** after construction
-- **Not evaluated as code** — interpreted by `ExpressionInterpreter` via tree traversal
-- **Not serialized** — they remain as in-memory CLR objects
-
-The engine does not evaluate arbitrary strings as code. There is no `eval()` equivalent.
+- **Immutable** after construction (`ExpressionComposer.MaxDepth = 64`)
+- **Not evaluated as dynamic code by default** — interpreted by `ExpressionInterpreter` via AST traversal (depth limit `512`)
+- **Sandboxed via `SafeAllowedTypes`** — `ExpressionInterpreter` enforces a strict immutable allowlist of pure BCL types and throws `InvalidOperationException` on non-allowlisted method calls (such as `Activator.CreateInstance`, I/O, or reflection)
+- **Sanitized at the `Result` boundary** — `ReadRepositoryResultExtensions` returns a fixed sanitized message for `Database.Error` without leaking raw exception details
 
 ### Reflection Annotations
 

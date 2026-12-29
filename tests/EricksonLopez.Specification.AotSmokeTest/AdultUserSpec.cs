@@ -8,7 +8,7 @@ namespace EricksonLopez.Specification.AotSmokeTest;
 /// <summary>
 /// Specification verifying that a user meets or exceeds a minimum age.
 /// </summary>
-public sealed class AdultUserSpec : Specification<UserDto>
+internal sealed class AdultUserSpec : Specification<UserDto>
 {
     private readonly int _minAge;
 

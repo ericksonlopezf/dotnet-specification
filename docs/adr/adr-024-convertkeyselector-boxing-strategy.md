@@ -2,7 +2,9 @@
 
 ## Status
 
-Accepted
+Accepted *(superseded in part by `v3.0.0` `BC-018` — see evolution note below)*
+
+> **v3.0.0 Evolution Note (`BC-018`)**: In `v3.0.0`, `QuerySpec<T>.OrderClauses` and `QuerySpec<T, TResult>.OrderClauses` changed from `ImmutableArray<OrderClause<T>>` to `ImmutableArray<IOrderClause<T>>`, introducing strongly-typed unboxed `OrderClause<T, TKey>` instances alongside `OrderClause<T>` (`ApplyOrderBy` / `ApplyThenBy`). This eliminates value-type boxing in LINQ ordering while retaining `OrderClause<T>` for untyped/generated selectors.
 
 ## Date
 

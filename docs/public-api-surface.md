@@ -91,13 +91,8 @@ This document provides a comprehensive technical inventory of the public API sur
 - **Purpose**: Invoke-free expression composition via `ParameterReplacer`.
 - **Methods**: `And<T>()`, `Or<T>()`, `Not<T>()`, `AndAll<T>(ReadOnlySpan<...>)`, `OrAny<T>(ReadOnlySpan<...>)`.
 
-### `ExpressionSimplifier`
-- **Purpose**: Constant folding and boolean identity simplification (e.g., `true && A` -> `A`, `!(!A)` -> `A`).
-- **Signature**: `public static Expression<Func<T, bool>> Simplify<T>(Expression<Func<T, bool>> expression)`
-
-### `ExpressionHasher` & `ExpressionEqualityComparer`
-- **Purpose**: Deep structural AST equality and hashing ignoring parameter names.
-- **Signatures**: `ExpressionHasher.ComputeHash(Expression expr)`, `ExpressionEqualityComparer.Default`.
+### `ExpressionSimplifier`, `ExpressionHasher` & `ExpressionEqualityComparer` *(Internalized in v3.0.0)*
+- **Note**: Moved to `internal` visibility in `EricksonLopez.Specification` (`v3.0.0`). Consumers use `Specification<T>`, `Spec`, `ExpressionCompilationCache`, and `ExpressionDebugFormatterRegistry` as public entry points.
 
 ### `ExpressionInterpreter`
 - **Purpose**: Native AOT-safe in-memory expression tree evaluator without dynamic IL emit.
@@ -141,12 +136,12 @@ All dialects implement `ISqlDialect` and provide `Default` singleton instances:
 
 | Dialect Class | Assembly | SQL Parameter Syntax | Identifier Quoting | Pagination Syntax |
 |---|---|:---:|:---:|:---:|
-| `PostgreSqlDialect.Default` | `PostgreSql` | `$1, $2, ...` | `"column"` | `LIMIT n OFFSET m` |
-| `MsSqlDialect.Default` | `MsSql` | `@p0, @p1, ...` | `[column]` | `OFFSET n ROWS FETCH NEXT m ROWS ONLY` |
-| `MySqlDialect.Default` | `MySql` | `@p0, @p1, ...` | ``` `column` ``` | `LIMIT offset, limit` |
-| `MariaDbDialect.Default` | `MariaDb` | `@p0, @p1, ...` | ``` `column` ``` | `LIMIT offset, limit` |
-| `SqliteDialect.Default` | `Sqlite` | `@p0, @p1, ...` | `"column"` | `LIMIT n OFFSET m` |
-| `OracleDialect.Default` | `Oracle` | `:p0, :p1, ...` | `"COLUMN"` | `OFFSET n ROWS FETCH NEXT m ROWS ONLY` |
+| `PostgreSqlDialect.Default` | `PostgreSql` | `@p1, @p2, ...` | `"column"` | `LIMIT @_take OFFSET @_skip` |
+| `MsSqlDialect.Default` | `MsSql` | `@p1, @p2, ...` | `[column]` | `OFFSET @_skip ROWS FETCH NEXT @_take ROWS ONLY` |
+| `MySqlDialect.Default` | `MySql` | `@p1, @p2, ...` | `` `column` `` | `LIMIT @_take OFFSET @_skip` |
+| `MariaDbDialect.Default` | `MariaDb` | `@p1, @p2, ...` | `` `column` `` | `LIMIT @_take OFFSET @_skip` |
+| `SqliteDialect.Default` | `Sqlite` | `@p1, @p2, ...` | `"column"` | `LIMIT @_take OFFSET @_skip` |
+| `OracleDialect.Default` | `Oracle` | `:p1, :p2, ...` | `"COLUMN"` | `OFFSET :_skip ROWS FETCH NEXT :_take ROWS ONLY` |
 
 ---
 
@@ -158,15 +153,19 @@ All dialects implement `ISqlDialect` and provide `Default` singleton instances:
 - `ExecuteScalarAsync<T>(...)`
 
 ### `EricksonLopez.Specification.EntityFrameworkCore`
-- `SpecificationEvaluator` — applies `QuerySpec<T>` onto `IQueryable<T>` DbSets.
-- `EfRepository<T>` / `EfReadRepository<T>` — concrete `IReadRepository<T>` implementations over `DbContext`.
+- `ISpecificationEvaluator` / `EfSpecificationEvaluator` — applies `QuerySpec<T>` and `QuerySpec<T, TResult>` onto `IQueryable<T>` DbSets with diagnostic tagging.
+- `EfReadRepository<T>` / `EfReadRepository<TDbContext, TEntity>` — concrete `AsNoTracking()` `IReadRepository<T>` implementations over `DbContext`.
+- `QuerySpecEfCoreExtensions.Apply` — applies `QuerySpec` with optional `asSplitQuery` and `ignoreAutoIncludes`.
+- `SpecificationDbContextOptionsExtensions.UseSpecification` — registers relational full-text SQL `LIKE` translation.
+- `SpecificationEntityFrameworkServiceCollectionExtensions` — `AddSpecificationEntityFramework`, `AddEfReadRepository`.
 
 ### `EricksonLopez.Specification.MongoDB`
-- `MongoFilterCompiler` — compiles `ISpecification<T>` into MongoDB `FilterDefinition<T>`.
-- `MongoSortCompiler` — compiles ordering clauses into `SortDefinition<T>`.
+- `MongoSpecificationEvaluator` — compiles `QuerySpec<TDocument>` into MongoDB `FilterDefinition<TDocument>` (`GetFilter`) and `SortDefinition<TDocument>` (`GetSort`).
+- `MongoSpecificationExtensions` — `FindAsync`, `FirstOrDefaultAsync`, `CountDocumentsAsync` on `IMongoCollection<TDocument>`.
+- `MongoReadRepository<TDocument>` — full `IReadRepository<TDocument>` implementation plus `LongCountAsync`.
 
 ### `EricksonLopez.Specification.DapperExtensions`
-- `ReadRepositoryDapperExtensions` — executes specifications over internal `IUnitOfWork` sessions.
+- `SpecificationDapperExtensions` — executes specifications over canonical `EricksonLopez.DapperExtensions.UnitOfWork.IUnitOfWork` sessions (`QueryAsync`, `QueryFirstOrDefaultAsync`, `QuerySingleOrDefaultAsync`, `CountAsync`, `AnyAsync`).
 
 ### `EricksonLopez.Specification.Result`
 - `ReadRepositoryResultExtensions` — extension methods over `IReadRepository<T>` returning functional `Result<T>` envelopes from `EricksonLopez.Result`:
@@ -179,7 +178,7 @@ All dialects implement `ISqlDialect` and provide `Default` singleton instances:
 
 ---
 
-## 7. `EricksonLopez.Specification.Analyzers` (Diagnostics)
+## 7. `EricksonLopez.Specification.Analyzers` (Diagnostics) & `Generators`
 
 | Rule ID | Severity | Description | Fix Provider |
 |---|---|---|---|
@@ -194,3 +193,6 @@ All dialects implement `ISqlDialect` and provide `Default` singleton instances:
 | `SPEC009` | Error | Async lambda expressions inside `BuildExpression` | N/A |
 | `SPEC010` | Error | Direct `IsSatisfiedBy` invocation inside `BuildExpression` | N/A |
 | `SPEC011` | Warning | Inheritance from legacy `Ardalis.Specification` detected | `ArdalisMigrationCodeFixProvider` |
+| `SPEC012` | Warning | `Specification<T>` evaluated directly as boolean condition | N/A |
+| `SPEC013` | Warning | Unparenthesized mixed `&` and `\|` specification composition | N/A |
+| `SPEC100` | Error | `[Spec]` or `[SpecColumnResolver]` type must be `partial` | N/A |

@@ -12,9 +12,7 @@ namespace EricksonLopez.Specification.Tests;
 /// </summary>
 public sealed class ExpressionComposerTests
 {
-    // ──────────────────────────────────────────────────────────────────────────
     // And composition
-    // ──────────────────────────────────────────────────────────────────────────
 
     [Fact]
     public void And_TwoPredicates_EvaluatesBothCorrectly()
@@ -30,7 +28,7 @@ public sealed class ExpressionComposerTests
     }
 
     [Fact]
-    public void And_ResultHasNoInvocationExpression()
+    public void And_TwoExpressions_ResultHasNoInvocationExpression()
     {
         Expression<Func<Customer, bool>> left = c => c.IsActive;
         Expression<Func<Customer, bool>> right = c => !c.IsDeleted;
@@ -43,7 +41,7 @@ public sealed class ExpressionComposerTests
     }
 
     [Fact]
-    public void And_ResultUsesSharedParameter()
+    public void And_TwoExpressions_ResultUsesSharedParameter()
     {
         Expression<Func<Customer, bool>> left = c => c.IsActive;
         Expression<Func<Customer, bool>> right = c => !c.IsDeleted;
@@ -70,9 +68,7 @@ public sealed class ExpressionComposerTests
         act.Should().Throw<ArgumentNullException>();
     }
 
-    // ──────────────────────────────────────────────────────────────────────────
     // Or composition
-    // ──────────────────────────────────────────────────────────────────────────
 
     [Fact]
     public void Or_TwoPredicates_EvaluatesCorrectly()
@@ -88,7 +84,7 @@ public sealed class ExpressionComposerTests
     }
 
     [Fact]
-    public void Or_ResultHasNoInvocationExpression()
+    public void Or_TwoExpressions_ResultHasNoInvocationExpression()
     {
         Expression<Func<Customer, bool>> left = c => c.IsActive;
         Expression<Func<Customer, bool>> right = c => c.CreditLimit > 1000m;
@@ -116,12 +112,10 @@ public sealed class ExpressionComposerTests
         act.Should().Throw<ArgumentNullException>();
     }
 
-    // ──────────────────────────────────────────────────────────────────────────
     // Not
-    // ──────────────────────────────────────────────────────────────────────────
 
     [Fact]
-    public void Not_NegatesCorrectly()
+    public void Not_PredicateExpression_NegatesCorrectly()
     {
         Expression<Func<int, bool>> predicate = x => x > 0;
         var negated = ExpressionComposer.Not(predicate);
@@ -138,9 +132,7 @@ public sealed class ExpressionComposerTests
         act.Should().Throw<ArgumentNullException>();
     }
 
-    // ──────────────────────────────────────────────────────────────────────────
     // AndAll
-    // ──────────────────────────────────────────────────────────────────────────
 
     [Fact]
     public void AndAll_MultiplePredicates_AllMustBeTrue()
@@ -178,9 +170,7 @@ public sealed class ExpressionComposerTests
             .WithParameterName("predicates");
     }
 
-    // ──────────────────────────────────────────────────────────────────────────
     // OrAny
-    // ──────────────────────────────────────────────────────────────────────────
 
     [Fact]
     public void OrAny_SinglePredicate_ReturnsSinglePredicate()
@@ -218,9 +208,7 @@ public sealed class ExpressionComposerTests
         combined.Compile()(7).Should().BeFalse();
     }
 
-    // ──────────────────────────────────────────────────────────────────────────
     // Nested composition correctness
-    // ──────────────────────────────────────────────────────────────────────────
 
     [Fact]
     public void NestedComposition_AndOfOrs_CorrectResult()

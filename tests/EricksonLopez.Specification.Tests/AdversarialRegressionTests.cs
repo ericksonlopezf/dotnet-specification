@@ -22,6 +22,7 @@ public sealed class TenantRecord
     public string Data { get; init; } = string.Empty;
 }
 
+[Collection("ExpressionCompilationCacheCollection")]
 public sealed class AdversarialRegressionTests : IDisposable
 {
     public AdversarialRegressionTests()
