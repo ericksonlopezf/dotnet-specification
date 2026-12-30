@@ -83,7 +83,7 @@ High-performance, composable, NativeAOT-first Specification Pattern and SQL AST 
 
 ### How EricksonLopez.Specification Solves This
 
-- **Dual-Engine Architecture (100% NativeAOT Safe)**: Features a dedicated `ExpressionInterpreter` that evaluates expression ASTs in memory in **97.80 nanoseconds** (certified Linux Xeon CI) without emitting dynamic IL, while preserving an opt-in structural JIT cache (`ExpressionCompilationCache`) for standard runtimes.
+- **Dual-Engine Architecture (100% NativeAOT Safe)**: Features a dedicated `ExpressionInterpreter` that evaluates expression ASTs in memory in **90.849 nanoseconds** (Ubuntu Linux Xeon CI; `44.64 ns` on Win11) without emitting dynamic IL, while preserving an opt-in structural JIT cache (`ExpressionCompilationCache`) for standard runtimes.
 - **Strict DDD Layer Separation**: Domain specifications (`Specification<T>`) are strictly pure predicate expressions. Query concerns (sorting, keyset pagination, projection, tracking hints) are isolated in the Application layer via immutable value descriptors (`QuerySpec<T>`).
 - **Direct AST-to-SQL Translation**: Translates expression trees into parameterized SQL AST models (`QueryModel`) and renders them across 6 production dialects (**PostgreSQL, SQL Server, MySQL, MariaDB, SQLite, Oracle**) for zero-overhead Dapper execution.
 - **Parameter Rebinding without `Expression.Invoke`**: The internal `ParameterReplacer` and `ExpressionComposer` rewrite expression parameters in a single pass, guaranteeing 100% compatibility with LINQ providers and SQL translators.
@@ -275,7 +275,7 @@ using EricksonLopez.Specification;
 var activeSpec = new ActivePremiumCustomerSpec(minimumPurchases: 500m);
 var candidate = new Customer { IsActive = true, TotalPurchases = 750m, DeletedAt = null };
 
-// 100% NativeAOT-safe in-memory evaluation (evaluated via ExpressionInterpreter in ~97.80 ns on Linux Xeon)
+// 100% NativeAOT-safe in-memory evaluation (evaluated via ExpressionInterpreter in ~90.849 ns on Linux Xeon)
 bool isEligible = activeSpec.IsSatisfiedBy(candidate);
 
 // Full-text search specification (evaluated case-insensitively via StringComparison.OrdinalIgnoreCase)
@@ -715,7 +715,7 @@ Every build is enforced through automated multi-engine verification gates:
 
 ## ⚡ Performance Benchmarks
 
-> **Environment:** .NET 10.0.12 (10.0.1226.42308), X64 RyuJIT AVX-512, Ubuntu 24.04.5 LTS (Intel Xeon Platinum 8370C @ 2.80GHz), BenchmarkDotNet v0.14.0
+> **Environment:** .NET 10.0.16 (10.0.1626.57010), X64 RyuJIT x86-64-v4, Ubuntu 26.04.1 LTS (Intel Xeon 6975P-C 3.26GHz, SDK 10.0.405), BenchmarkDotNet v0.16.0-preview.1 (`benchmarks/results/`)
 
 ### Specification Creation & Instantiation Cost
 
@@ -723,11 +723,11 @@ Transparently benchmarks creating a specification versus raw manual lambda const
 
 | Method | Mean | Ratio | Gen0 | Allocated | Alloc Ratio |
 |---|---:|---:|---:|---:|---:|
-| **Manual lambda** | 590.3 ns | 1.00 | 0.0315 | 800 B | 1.00 |
-| **EricksonLopez: `Specification.ToExpression`** | **1,428.3 ns** | **2.42** | 0.0839 | **2,152 B** | **2.69** |
-| **EricksonLopez: `Spec.For` factory** | **1,413.2 ns** | **2.39** | 0.0858 | **2,168 B** | **2.71** |
+| **Manual lambda** | 510.5 ns | 1.00 | 0.0095 | 800 B | 1.00 |
+| **EricksonLopez: `Specification.ToExpression`** | **1,054.6 ns** | **2.07** | 0.0248 | **2,152 B** | **2.69** |
+| **EricksonLopez: `Spec.For` factory** | **1,073.4 ns** | **2.10** | 0.0248 | **2,168 B** | **2.71** |
 
-> **Key Takeaway**: Creating a specification expression tree involves descriptor allocation, Lazy evaluation initialization, and OpenTelemetry instrumentation (~1.4 μs, 2.15 KB), which is 2.4× slower than a raw compiler-generated lambda. In high-frequency transactional paths, specification instances should be cached or instantiated as static singletons.
+> **Key Takeaway**: Creating a specification expression tree involves descriptor allocation, Lazy evaluation initialization, and OpenTelemetry instrumentation (~1.05 μs, 2.15 KB), ~2.07× slower than a raw compiler-generated lambda. In high-frequency transactional paths, specification instances should be cached or instantiated as static singletons.
 
 ---
 
@@ -737,11 +737,11 @@ Comparing combining predicates (`c => c.IsActive` and `c => !c.IsDeleted`) via `
 
 | Method | Mean | Ratio | Gen0 | Allocated | Alloc Ratio |
 |---|---:|---:|---:|---:|---:|
-| **Manual: `x => left && right`** | 455.0 ns | 1.00 | 0.0219 | 560 B | 1.00 |
-| **EricksonLopez: `ExpressionComposer.And`** | **252.7 ns** | **0.56** | **0.0176** | **448 B** | **0.80** |
-| **EricksonLopez: 5-way `AND` Composition** | 923.0 ns | 2.03 | 0.0687 | 1,736 B | 3.10 |
+| **Manual: `x => left && right`** | 341.8 ns | 1.00 | 0.0067 | 560 B | 1.00 |
+| **EricksonLopez: `ExpressionComposer.And`** | **210.1 ns** | **0.61** | **0.0052** | **448 B** | **0.80** |
+| **EricksonLopez: 5-way `AND` Composition** | 742.3 ns | 2.17 | 0.0200 | 1,736 B | 3.10 |
 
-> **Key Takeaway**: `ExpressionComposer.And` outperforms manual lambda creation by **44% in execution time** and **20% in memory allocation** via single-pass parameter rebinding.
+> **Key Takeaway**: `ExpressionComposer.And` outperforms manual lambda creation by **39% in execution time** and **20% in memory allocation** via single-pass parameter rebinding.
 
 ---
 
@@ -749,15 +749,13 @@ Comparing combining predicates (`c => c.IsActive` and `c => !c.IsDeleted`) via `
 
 Evaluates a composite specification (`ActiveCustomerSpec.And(NotDeletedSpec)`) against a candidate instance:
 
-| Method | Mean | Ratio | Gen0 | Allocated | Execution Mode |
-|---|---:|---:|---:|---:|---|
-| **Manual Direct Delegate** | 0.5889 ns | 1.00 | - | - | Direct compiled C# delegate |
-| **EricksonLopez: `IsSatisfiedBy` (Interpreted)** | **97.80 ns** | **166.07** | 0.0038 | **96 B** | **100% NativeAOT Safe (Zero Dynamic IL)** |
-| **EricksonLopez: `IsSatisfiedBy` (Compiled Cache)** | **149.81 ns** | **254.39** | 0.0019 | **48 B** | JIT Cached Structural Delegate |
+| Method | Mean | Ratio | Gen0 | Allocated | Alloc Ratio | Execution Mode |
+|---|---:|---:|---:|---:|---:|---|
+| **Manual Direct Delegate** | 1.366 ns | 1.00 | - | - | `NA` | Direct compiled C# delegate |
+| **EricksonLopez: `IsSatisfiedBy` (Interpreted)** | **90.849 ns** | **66.53** | 0.0011 | **96 B** | `NA` | **100% NativeAOT Safe (Zero Dynamic IL)** |
+| **EricksonLopez: `IsSatisfiedBy` via Compiled Cache** | **118.889 ns** | **87.06** | 0.0006 | **56 B** | `NA` | JIT Cached Structural Delegate |
 
-> **Key Takeaway**: In-memory interpreted evaluation executes in **97.80 nanoseconds** on certified Linux Xeon CI, enabling sub-microsecond validation on NativeAOT without dynamic code generation. Specification creation overhead is completely transparent and predictable.
->
-> ℹ️ **Allocation Profile Note**: Expression composition (`And`, `Or`, `Not`) and compiled delegate execution are zero-allocation or bounded to minimal delegate invocation frames (48 B). Interpreted in-memory evaluation allocates 96 B for transient reflection stack frames, maintaining complete safety on Native AOT without emitting runtime IL. On standard JIT runtimes, `IsSatisfiedBy` uses an instance-cached compiled delegate to avoid interpreter overhead.
+> **Key Takeaway**: In-memory interpreted evaluation executes in **90.849 nanoseconds** on Linux Xeon CI (`44.64 ns` on Win11 `.NET 10.0.10`), enabling sub-microsecond validation on NativeAOT without dynamic code generation (`Alloc Ratio` reports `NA` in BenchmarkDotNet because the direct-delegate baseline allocates `0 B`).
 
 ---
 
@@ -767,8 +765,8 @@ Measures translating a `QuerySpec<T>` into a parameterized SQL string and parame
 
 | Method | Mean | Gen0 | Allocated | Description |
 |---|---:|---:|---:|---|
-| **EricksonLopez: Simple Spec → SQL** | **406.1 ns** | 0.0496 | 1.23 KB | Single filter (`WHERE "is_active" = @p1`) |
-| **EricksonLopez: Complex Spec → SQL** | **2,402.6 ns** | 0.1640 | 4.09 KB | 3 filters + `ORDER BY` + `LIMIT/OFFSET` |
+| **EricksonLopez: Simple Spec → SQL** | **423.2 ns** | 0.0200 | 1.64 KB | Single filter (`WHERE "is_active" = @p1`) |
+| **EricksonLopez: Complex Spec → SQL** | **1,651.5 ns** | 0.0496 | 4.1 KB | 3 filters + `ORDER BY` + `LIMIT/OFFSET` |
 
 ---
 
@@ -776,10 +774,10 @@ Measures translating a `QuerySpec<T>` into a parameterized SQL string and parame
 
 Measures applying a `QuerySpec<T>` with filtering, sorting, and paging against an `IQueryable<T>` data source of 1,000 entities:
 
-| Method | Mean | Ratio | Gen0 | Allocated | Alloc Ratio |
-|---|---:|---:|---:|---:|---:|
-| **Manual LINQ Query** | 1.062 ms | 1.00 | 1.9531 | 67.89 KB | 1.00 |
-| **EricksonLopez: `QuerySpec.Apply`** | **1.067 ms** | **1.00** | 1.9531 | 66.99 KB | **0.99** |
+| Method | Mean | Ratio | Allocated | Alloc Ratio |
+|---|---:|---:|---:|---:|
+| **Manual LINQ Query** | 874.6 μs | 1.00 | 67.76 KB | 1.00 |
+| **EricksonLopez: `QuerySpec.Apply`** | **743.5 μs** | **0.85** | 72.94 KB | **1.08** |
 
 ---
 
@@ -789,8 +787,8 @@ Bulk composition of 5 predicates using `ReadOnlySpan<T>` versus chained `.And()`
 
 | Method | Mean | Ratio | Gen0 | Allocated | Alloc Ratio |
 |---|---:|---:|---:|---:|---:|
-| **Chained `.And()` × 4** | 1.308 μs | 1.00 | 0.0782 | 1.94 KB | 1.00 |
-| **`AndAll(ReadOnlySpan)` × 5** | **1.178 μs** | **0.90** | 0.0782 | 1.94 KB | **1.00** |
+| **Chained `.And()` × 4** | 1.067 μs | 1.00 | 0.0229 | 1.94 KB | 1.00 |
+| **`AndAll(ReadOnlySpan)` × 5** | **1.096 μs** | **1.03** | 0.0229 | 1.94 KB | **1.00** |
 
 ---
 

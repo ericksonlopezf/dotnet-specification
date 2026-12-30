@@ -12,16 +12,16 @@ All external dependencies are centrally versioned in [`Directory.Packages.props`
 
 | Dependency | Pinned Version | Scope |
 |---|---|---|
-| `Dapper` | 2.1.89 | Micro-ORM SQL execution |
+| `Dapper` | 2.1.100 | Micro-ORM SQL execution |
 | `Dapper.AOT` | 1.1.0 | Native AOT code generation for Dapper |
-| `Npgsql` | 10.0.3 | PostgreSQL provider driver |
+| `Npgsql` | 11.0.0 | PostgreSQL provider driver |
 | `Microsoft.EntityFrameworkCore` | 10.0.12 | EF Core LINQ and relational engine |
 | `Microsoft.EntityFrameworkCore.Relational` | 10.0.12 | EF Core relational extensions |
 | `Microsoft.EntityFrameworkCore.InMemory` | 10.0.12 | In-memory testing provider |
 | `Microsoft.EntityFrameworkCore.Sqlite` | 10.0.12 | SQLite EF Core provider |
-| `MongoDB.Driver` | 3.12.0 | MongoDB document store driver |
-| `Microsoft.Extensions.Hosting` | 10.0.11 | Generic host & runtime integration |
-| `Microsoft.Extensions.DependencyInjection.Abstractions` | 10.0.12 | Dependency Injection abstractions |
+| `MongoDB.Driver` | 3.14.2 | MongoDB document store driver |
+| `Microsoft.Extensions.Hosting` | 11.0.1 | Generic host & runtime integration |
+| `Microsoft.Extensions.DependencyInjection.Abstractions` | 11.0.1 | Dependency Injection abstractions |
 | `Microsoft.CodeAnalysis.CSharp` | 5.9.0 | Roslyn compiler API for analyzers & generators |
 | `OpenTelemetry.Api` | 1.10.0 | Distributed tracing and metrics |
 | `System.Diagnostics.DiagnosticSource` | 10.0.12 | Observability ActivitySource & Meter |

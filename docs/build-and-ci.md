@@ -194,8 +194,8 @@ flowchart TD
    - Restores Strong Name key from `SNK_KEY` secret.
    - Builds in `Release` configuration and runs full test suite with coverage.
    - Packs all 17 packages to `./nupkgs/`.
-   - Generates Sigstore provenance attestations via `actions/attest-build-provenance@v4`.
-   - Authenticates to NuGet.org via OIDC federated login (`NuGet/login@v1`).
+   - Generates Sigstore provenance attestations via `actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8` (`v4.2.2`).
+   - Authenticates to NuGet.org via OIDC federated login (`NuGet/login@8d196754b4036150537f80ac539e15c2f1028841`, `v1.2.0`).
    - Pushes packages with `--skip-duplicate`.
    - Generates a GitHub Release on tag-triggered runs.
 
@@ -205,7 +205,7 @@ flowchart TD
 
 **File**: `.github/workflows/release-please.yml`  
 **Triggers**: Push to `main`  
-**Action**: `googleapis/release-please-action@v4`  
+**Action**: `googleapis/release-please-action@27f1e904f8f8f51ba798e71484ab92895a74d0dc` (`v4.4.1`)  
 **Flow**:
 1. Evaluates Conventional Commits on `main`.
 2. Creates or updates Release PR with release notes and version bump.
@@ -270,7 +270,7 @@ dotnet pack src/EricksonLopez.Specification/EricksonLopez.Specification.csproj -
 
 ### Strong Name Signing
 
-Assembly signing uses a Strong Name Key (`.snk`) stored exclusively as the `SNK_KEY` GitHub Actions secret (base64-encoded). It is never committed to the repository. The key is decoded ephemerally at build/publish time in both `dotnet-build-test.yml` (for signing during CI) and `publish.yml` (for release packages).
+Assembly signing uses `EricksonLopez.snk` (`596 B`, `PublicKeyToken=f3a287785b2818a1`) committed at the repository root (`PublicSign=true` locally in `Directory.Build.props`, `PublicSign=false` in `publish.yml` with optional `SNK_KEY` secret decode override).
 
 ---
 
@@ -312,7 +312,7 @@ Coverlet collects coverage during `dotnet test` via the `XPlat Code Coverage` da
 |--------|--------|
 | Format | `opencover` and `cobertura` |
 | Report destination | `./test-results/` |
-| Codecov integration | ✅ Active — `codecov/codecov-action@v7` in `dotnet-build-test.yml` |
+| Codecov integration | ✅ Active — `codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5` (`v7.1.1`) in `dotnet-build-test.yml` |
 | Codecov token | `CODECOV_TOKEN` secret |
 | Upload flags | `unittests` (CI), `publish-gate` (publish workflow) |
 
@@ -356,9 +356,9 @@ Short-lived branches (`feature/*`, `bugfix/*`, `docs/*`) are merged to `develop`
 
 | Aspect | State |
 |--------|-------|
-| Versioning | `VersionPrefix=3.0.0` candidate in `Directory.Build.props` (NuGet.org baseline `2.0.0`) |
+| Versioning | `3.0.0` across `Directory.Build.props` and `.release-please-manifest.json` (`PUBLISHED_IN_SYNC` on NuGet.org) |
 | Versioning tool | [Release Please](https://github.com/googleapis/release-please) — reads Conventional Commits |
-| Git tags | `v2.0.0` (published NuGet.org baseline — 2026-09-21); `v3.0.0` prepared via `.release-please-config.json` |
+| Git tags | `v3.0.0` (published NuGet.org baseline across all `17` packages), `v2.0.0` (prior major) |
 | NuGet packages | All 17 packages configured for publishing via OIDC Trusted Publishing |
 | Pre-release detection | `contains(version, '-')` → `prerelease: true` in GitHub Release |
 | Skip-duplicate | `--skip-duplicate` on `dotnet nuget push` |
@@ -383,9 +383,9 @@ flowchart LR
 
 | Mechanism | Status | Source |
 |-----------|--------|--------|
-| Strong Name Signing | ✅ Configured | `publish.yml` — `SNK_KEY` secret, decoded ephemerally (`PublicSign=false`) |
-| NuGet Trusted Publishing (OIDC) | ✅ Configured | `publish.yml` — `NuGet/login@v1`, no static API key |
-| Sigstore Provenance Attestation | ✅ Configured | `publish.yml` — `actions/attest-build-provenance@v4` on all `.nupkg` |
+| Strong Name Signing | ✅ Configured | `EricksonLopez.snk` (`PKT=f3a287785b2818a1`), `PublicSign=false` in `publish.yml` (optional `SNK_KEY` override) |
+| NuGet Trusted Publishing (OIDC) | ✅ Configured | `publish.yml` — `NuGet/login@8d196754b4036150537f80ac539e15c2f1028841` (`v1.2.0`), no static API key |
+| Sigstore Provenance Attestation | ✅ Configured | `publish.yml` — `actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8` (`v4.2.2`) on all `.nupkg` |
 | Mutation Quality Gate at Publish | ✅ Configured | `publish.yml` — `scripts/verify-mutation-gate.js`, break ≥ 95% |
 | Central Package Management | ✅ Active | `Directory.Packages.props` — all dependencies version-pinned |
 | Dependabot | ✅ Active | `.github/dependabot.yml` — weekly NuGet + GitHub Actions |
